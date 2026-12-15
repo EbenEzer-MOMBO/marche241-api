@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { commandePayable } from '../lib/commande-payable';
 import { CommandeModel } from '../models/commande.model';
 import { TransactionModel } from '../models/transaction.model';
 import { ProduitModel } from '../models/produit.model';
@@ -644,6 +645,16 @@ export class CommandeController {
         return;
       }
       
+      // Route publique : ne jamais rouvrir le paiement d'une commande réglée ou abandonnée
+      if (!commandePayable(commande)) {
+        res.status(409).json({
+          success: false,
+          message: 'Cette commande ne peut plus être payée',
+          code: 'COMMANDE_NON_PAYABLE'
+        });
+        return;
+      }
+
       // Vérifier la disponibilité des produits avant d'initialiser le paiement
       logger.debug('[initierPaiement] Vérification de la disponibilité des produits');
       const articles = await CommandeModel.getCommandeArticlesDetails(id);
