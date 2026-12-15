@@ -8,9 +8,10 @@ import { logger } from '../utils/logger';
 import { EmailService } from '../services/email.service';
 import { notifier } from '../services/telegram.service';
 import { normaliserVille } from '../config/villes-gabon.config';
+import { lireLimiteBoutiques } from '../utils/limite-boutiques';
 
 /** Nombre maximal de boutiques par vendeur (surchargeable via MAX_BOUTIQUES_PAR_VENDEUR) */
-const MAX_BOUTIQUES_PAR_VENDEUR = Math.max(1, Number(process.env.MAX_BOUTIQUES_PAR_VENDEUR) || 5);
+const MAX_BOUTIQUES_PAR_VENDEUR = lireLimiteBoutiques(process.env.MAX_BOUTIQUES_PAR_VENDEUR);
 
 export class BoutiqueController {
   /**
@@ -216,17 +217,6 @@ export class BoutiqueController {
         return;
       }
 
-      // Limite de boutiques par vendeur
-      const nombreBoutiques = await BoutiqueModel.countByVendeurId(boutiqueData.vendeur_id);
-      if (nombreBoutiques >= MAX_BOUTIQUES_PAR_VENDEUR) {
-        res.status(400).json({
-          success: false,
-          code: 'LIMITE_BOUTIQUES',
-          message: `Vous avez atteint la limite de ${MAX_BOUTIQUES_PAR_VENDEUR} boutiques par compte`
-        });
-        return;
-      }
-
       
       // Générer un slug si non fourni
       if (!boutiqueData.slug) {
@@ -247,7 +237,16 @@ export class BoutiqueController {
         return;
       }
 
-      const nouvelleBoutique = await BoutiqueModel.createBoutique(boutiqueData);
+      // Limite de boutiques par vendeur, vérifiée de façon atomique avec l'insertion
+      const nouvelleBoutique = await BoutiqueModel.createBoutiqueAvecLimite(boutiqueData, MAX_BOUTIQUES_PAR_VENDEUR);
+      if (!nouvelleBoutique) {
+        res.status(400).json({
+          success: false,
+          code: 'LIMITE_BOUTIQUES',
+          message: `Vous avez atteint la limite de ${MAX_BOUTIQUES_PAR_VENDEUR} boutiques par compte`
+        });
+        return;
+      }
       void notifier('boutique_creee', {
         titre: 'Nouvelle boutique créée',
         lignes: [nouvelleBoutique.nom, `Lien : marche241.ga/${nouvelleBoutique.slug}`],
@@ -260,6 +259,21 @@ export class BoutiqueController {
         boutique: nouvelleBoutique
       });
     } catch (error: any) {
+      // Contraintes de la base : slug pris entre la vérification et l'insertion, ville absente
+      if (error.code === '23505') {
+        res.status(400).json({
+          success: false,
+          message: 'Ce slug est déjà utilisé par une autre boutique'
+        });
+        return;
+      }
+      if (error.code === '23502' && error.column === 'ville') {
+        res.status(400).json({
+          success: false,
+          message: 'La ville est obligatoire'
+        });
+        return;
+      }
       logger.error('[createBoutique] Erreur:', error);
       logger.error('[createBoutique] Stack:', error.stack);
       res.status(500).json({

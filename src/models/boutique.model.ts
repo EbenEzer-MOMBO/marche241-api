@@ -1,4 +1,5 @@
-import { query } from '../config/database';
+import type { PoolClient } from 'pg';
+import { query, withTransaction } from '../config/database';
 import { Boutique, CreateBoutiqueData, ResultatPagine, OptionsPagination } from '../lib/database-types';
 
 /**
@@ -60,6 +61,9 @@ const filtrerColonnes = (donnees: Record<string, unknown>): Array<[string, unkno
  * et l'espace vendeur pour afficher le taux appliqué.
  */
 const TAUX_MARGE_VENDEUR = `(SELECT v.taux_marge FROM vendeurs v WHERE v.id = b.vendeur_id) AS taux_marge`;
+
+/** Espace de verrou (pg_advisory_xact_lock) réservé à la création de boutiques */
+const VERROU_CREATION_BOUTIQUE = 241;
 
 export class BoutiqueModel {
   private static readonly TABLE_NAME = 'boutiques';
@@ -145,21 +149,31 @@ export class BoutiqueModel {
   }
 
   /**
-   * Nombre de boutiques d'un vendeur
+   * Crée une boutique sauf si le vendeur en possède déjà `max` (renvoie alors null).
+   * Un verrou transactionnel par vendeur sérialise les créations concurrentes : sans lui,
+   * deux requêtes simultanées liraient le même compte et dépasseraient la limite.
    */
-  static async countByVendeurId(vendeurId: number): Promise<number> {
-    const { rows } = await query<{ count: string }>(
-      `SELECT COUNT(*) AS count FROM ${this.TABLE_NAME} WHERE vendeur_id = $1`,
-      [vendeurId]
-    );
+  static async createBoutiqueAvecLimite(boutiqueData: CreateBoutiqueData, max: number): Promise<Boutique | null> {
+    return withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1::int, $2::int)', [VERROU_CREATION_BOUTIQUE, boutiqueData.vendeur_id]);
 
-    return Number(rows[0].count);
+      const { rows } = await client.query<{ count: string }>(
+        `SELECT COUNT(*) AS count FROM ${this.TABLE_NAME} WHERE vendeur_id = $1`,
+        [boutiqueData.vendeur_id]
+      );
+      if (Number(rows[0].count) >= max) {
+        return null;
+      }
+
+      return this.createBoutique(boutiqueData, client);
+    });
   }
 
   /**
    * Crée une nouvelle boutique
+   * @param client Client de transaction à utiliser (sinon le pool)
    */
-  static async createBoutique(boutiqueData: CreateBoutiqueData): Promise<Boutique> {
+  static async createBoutique(boutiqueData: CreateBoutiqueData, client?: PoolClient): Promise<Boutique> {
     // Ajouter les champs par défaut
     const champs = filtrerColonnes({
       ...boutiqueData,
@@ -173,12 +187,11 @@ export class BoutiqueModel {
     const colonnes = champs.map(([colonne]) => colonne);
     const placeholders = champs.map((_, i) => `$${i + 1}`);
 
-    const { rows } = await query<Boutique>(
-      `INSERT INTO ${this.TABLE_NAME} (${colonnes.join(', ')}, nombre_produits, date_creation, date_modification)
+    const sql = `INSERT INTO ${this.TABLE_NAME} (${colonnes.join(', ')}, nombre_produits, date_creation, date_modification)
        VALUES (${placeholders.join(', ')}, 0, NOW(), NOW())
-       RETURNING *`,
-      champs.map(([, valeur]) => valeur)
-    );
+       RETURNING *`;
+    const valeurs = champs.map(([, valeur]) => valeur);
+    const { rows } = client ? await client.query<Boutique>(sql, valeurs) : await query<Boutique>(sql, valeurs);
 
     return rows[0];
   }

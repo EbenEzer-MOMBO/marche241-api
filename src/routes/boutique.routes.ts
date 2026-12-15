@@ -150,8 +150,10 @@ router.get('/slug/:slug', optionalAuth, validateParams(slugParamSchema), Boutiqu
  * /api/v1/boutiques/vendeur/{vendeurId}:
  *   get:
  *     summary: Récupère toutes les boutiques d'un vendeur
- *     description: Récupère la liste de toutes les boutiques appartenant à un vendeur spécifique
+ *     description: Liste des boutiques d'un vendeur. Authentification obligatoire ; un vendeur ne peut consulter que ses propres boutiques (préférer /boutiques/mes-boutiques).
  *     tags: [Boutiques]
+ *     security:
+ *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: vendeurId
@@ -168,8 +170,10 @@ router.get('/slug/:slug', optionalAuth, validateParams(slugParamSchema), Boutiqu
  *               type: array
  *               items:
  *                 $ref: '#/components/schemas/Boutique'
- *       404:
- *         description: Vendeur non trouvé
+ *       401:
+ *         description: Non authentifié
+ *       403:
+ *         description: Accès refusé (boutiques d'un autre vendeur)
  *       500:
  *         description: Erreur serveur
  * 
@@ -266,7 +270,7 @@ router.get('/:id', optionalAuth, validateParams(idParamSchema), BoutiqueControll
  *             schema:
  *               $ref: '#/components/schemas/Boutique'
  *       400:
- *         description: Données invalides
+ *         description: Données invalides, ou limite de boutiques par vendeur atteinte (code LIMITE_BOUTIQUES)
  *       401:
  *         description: Non authentifié
  *       409:
