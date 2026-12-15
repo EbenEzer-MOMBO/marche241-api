@@ -24,6 +24,7 @@ test('jeton : formats invalides rejetés', () => {
 });
 
 test('IP hachée, jamais en clair', () => {
+  process.env.IP_HASH_SALT = 'sel-de-test';
   const h = hacherIp('41.158.1.2');
   assert.ok(h && h.length === 64 && !h.includes('41.158'));
   assert.equal(hacherIp(undefined), null);
