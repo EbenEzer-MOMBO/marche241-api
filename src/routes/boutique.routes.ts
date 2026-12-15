@@ -78,6 +78,43 @@ router.get('/', validateQuery(paginationQuerySchema), BoutiqueController.getAllB
 
 /**
  * @swagger
+ * /api/v1/boutiques/mes-boutiques:
+ *   get:
+ *     summary: Boutiques du vendeur connecté
+ *     description: Liste des boutiques du vendeur authentifié (la plus ancienne en premier) et nombre maximal de boutiques autorisé. Alimente le sélecteur de boutique du tableau de bord.
+ *     tags: [Boutiques]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Boutiques du vendeur
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 boutiques:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/Boutique'
+ *                 limite:
+ *                   type: integer
+ *                   description: Nombre maximal de boutiques par vendeur
+ *       401:
+ *         description: Non authentifié
+ *       500:
+ *         description: Erreur serveur
+ *
+ * @route   GET /api/v1/boutiques/mes-boutiques
+ * @desc    Boutiques du vendeur connecté
+ * @access  Private (vendeur authentifié)
+ */
+router.get('/mes-boutiques', auth, BoutiqueController.getMesBoutiques);
+
+/**
+ * @swagger
  * /api/v1/boutiques/slug/{slug}:
  *   get:
  *     summary: Récupère une boutique par son slug
@@ -138,9 +175,9 @@ router.get('/slug/:slug', optionalAuth, validateParams(slugParamSchema), Boutiqu
  * 
  * @route   GET /api/v1/boutiques/vendeur/:vendeurId
  * @desc    Récupère toutes les boutiques d'un vendeur
- * @access  Public
+ * @access  Private (le vendeur concerné uniquement)
  */
-router.get('/vendeur/:vendeurId', validateParams(vendeurIdParamSchema), BoutiqueController.getBoutiquesByVendeurId);
+router.get('/vendeur/:vendeurId', auth, validateParams(vendeurIdParamSchema), BoutiqueController.getBoutiquesByVendeurId);
 
 /**
  * @swagger

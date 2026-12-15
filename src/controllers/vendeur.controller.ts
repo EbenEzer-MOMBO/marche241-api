@@ -572,12 +572,19 @@ export class VendeurController {
       
       // Générer un token JWT
       const token = generateToken(vendeurMisAJour);
-      
+
+      // Boutiques renvoyées avec le jeton : le front n'a pas encore le token en
+      // stockage à ce moment-là et ne peut donc pas appeler une route protégée.
+      const boutiques = await BoutiqueModel.getBoutiquesPourSelecteur(vendeurMisAJour.id);
+
       res.status(200).json({
         success: true,
         message: 'Code de vérification valide - Connexion réussie',
         vendeur: vendeurMisAJour,
-        token
+        token,
+        hasBoutique: boutiques.length > 0,
+        boutique: boutiques[0] ?? undefined,
+        boutiques
       });
     } catch (error: any) {
       logger.error('[verifierCode] Erreur:', error);

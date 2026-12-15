@@ -132,6 +132,31 @@ export class BoutiqueModel {
   }
 
   /**
+   * Boutiques d'un vendeur pour le sélecteur du tableau de bord :
+   * la plus ancienne en premier (ordre stable, la boutique d'origine reste en tête).
+   */
+  static async getBoutiquesPourSelecteur(vendeurId: number): Promise<Boutique[]> {
+    const { rows } = await query<Boutique>(
+      `SELECT b.*, ${TAUX_MARGE_VENDEUR} FROM ${this.TABLE_NAME} b WHERE b.vendeur_id = $1 ORDER BY b.date_creation ASC, b.id ASC`,
+      [vendeurId]
+    );
+
+    return rows;
+  }
+
+  /**
+   * Nombre de boutiques d'un vendeur
+   */
+  static async countByVendeurId(vendeurId: number): Promise<number> {
+    const { rows } = await query<{ count: string }>(
+      `SELECT COUNT(*) AS count FROM ${this.TABLE_NAME} WHERE vendeur_id = $1`,
+      [vendeurId]
+    );
+
+    return Number(rows[0].count);
+  }
+
+  /**
    * Crée une nouvelle boutique
    */
   static async createBoutique(boutiqueData: CreateBoutiqueData): Promise<Boutique> {

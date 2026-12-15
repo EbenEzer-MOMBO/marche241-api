@@ -9,6 +9,9 @@ import { EmailService } from '../services/email.service';
 import { notifier } from '../services/telegram.service';
 import { normaliserVille } from '../config/villes-gabon.config';
 
+/** Nombre maximal de boutiques par vendeur (surchargeable via MAX_BOUTIQUES_PAR_VENDEUR) */
+const MAX_BOUTIQUES_PAR_VENDEUR = Math.max(1, Number(process.env.MAX_BOUTIQUES_PAR_VENDEUR) || 5);
+
 export class BoutiqueController {
   /**
    * Récupère toutes les boutiques avec pagination
@@ -128,11 +131,20 @@ export class BoutiqueController {
   static async getBoutiquesByVendeurId(req: Request, res: Response): Promise<void> {
     try {
       const vendeurId = parseInt(req.params.vendeurId);
-      
+
       if (isNaN(vendeurId)) {
         res.status(400).json({
           success: false,
           message: 'ID de vendeur invalide'
+        });
+        return;
+      }
+
+      // Un vendeur ne liste que ses propres boutiques (la route exige `auth`)
+      if (!req.vendeur || (req.vendeur.id !== vendeurId && !req.isAdmin)) {
+        res.status(403).json({
+          success: false,
+          message: 'Accès refusé, vous ne pouvez consulter que vos propres boutiques'
         });
         return;
       }
@@ -148,6 +160,32 @@ export class BoutiqueController {
         success: false,
         message: 'Erreur lors de la récupération des boutiques du vendeur',
         error: error.message
+      });
+    }
+  }
+
+  /**
+   * Boutiques du vendeur connecté (sélecteur du tableau de bord) + limite autorisée
+   */
+  static async getMesBoutiques(req: Request, res: Response): Promise<void> {
+    try {
+      if (!req.vendeur) {
+        res.status(401).json({ success: false, message: 'Authentification requise' });
+        return;
+      }
+
+      const boutiques = await BoutiqueModel.getBoutiquesPourSelecteur(req.vendeur.id);
+
+      res.status(200).json({
+        success: true,
+        boutiques,
+        limite: MAX_BOUTIQUES_PAR_VENDEUR
+      });
+    } catch (error: any) {
+      logger.error('[getMesBoutiques] Erreur:', error);
+      res.status(500).json({
+        success: false,
+        message: 'Erreur lors de la récupération de vos boutiques'
       });
     }
   }
@@ -177,7 +215,18 @@ export class BoutiqueController {
         });
         return;
       }
-      
+
+      // Limite de boutiques par vendeur
+      const nombreBoutiques = await BoutiqueModel.countByVendeurId(boutiqueData.vendeur_id);
+      if (nombreBoutiques >= MAX_BOUTIQUES_PAR_VENDEUR) {
+        res.status(400).json({
+          success: false,
+          code: 'LIMITE_BOUTIQUES',
+          message: `Vous avez atteint la limite de ${MAX_BOUTIQUES_PAR_VENDEUR} boutiques par compte`
+        });
+        return;
+      }
+
       
       // Générer un slug si non fourni
       if (!boutiqueData.slug) {
