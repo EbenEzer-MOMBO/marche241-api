@@ -32,7 +32,11 @@ app.set('trust proxy', Number.parseInt(process.env.TRUST_PROXY_HOPS ?? '1', 10) 
 // En-têtes de sécurité (et retrait de X-Powered-By). Les images servies par l'API sont affichées par le front,
 // sur une autre origine : la politique CORP par défaut (same-origin) les bloquerait.
 app.disable('x-powered-by');
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+// Referrer-Policy : le `no-referrer` par défaut priverait les annonceurs de l'origine des clics (redirection 302).
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
+}));
 app.use(masquerDetailsErreurs);
 
 app.use(cors({
