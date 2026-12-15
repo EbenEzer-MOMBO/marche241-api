@@ -160,7 +160,7 @@ export class PasskeyController {
       }
 
       const token = generateToken(vendeur);
-      const boutiques = await BoutiqueModel.getBoutiquesByVendeurId(vendeur.id);
+      const boutiques = await BoutiqueModel.getBoutiquesPourSelecteur(vendeur.id);
 
       res.status(200).json({
         success: true,
@@ -168,7 +168,8 @@ export class PasskeyController {
         vendeur,
         token,
         hasBoutique: boutiques.length > 0,
-        boutique: boutiques[0] ?? undefined
+        boutique: boutiques[0] ?? undefined,
+        boutiques
       });
     } catch (error: any) {
       logger.error('[passkey] loginVerify:', error);

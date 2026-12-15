@@ -8,6 +8,10 @@ import { logger } from '../utils/logger';
 import { EmailService } from '../services/email.service';
 import { notifier } from '../services/telegram.service';
 import { normaliserVille } from '../config/villes-gabon.config';
+import { lireLimiteBoutiques } from '../utils/limite-boutiques';
+
+/** Nombre maximal de boutiques par vendeur (surchargeable via MAX_BOUTIQUES_PAR_VENDEUR) */
+const MAX_BOUTIQUES_PAR_VENDEUR = lireLimiteBoutiques(process.env.MAX_BOUTIQUES_PAR_VENDEUR);
 
 export class BoutiqueController {
   /**
@@ -128,11 +132,20 @@ export class BoutiqueController {
   static async getBoutiquesByVendeurId(req: Request, res: Response): Promise<void> {
     try {
       const vendeurId = parseInt(req.params.vendeurId);
-      
+
       if (isNaN(vendeurId)) {
         res.status(400).json({
           success: false,
           message: 'ID de vendeur invalide'
+        });
+        return;
+      }
+
+      // Un vendeur ne liste que ses propres boutiques (la route exige `auth`)
+      if (!req.vendeur || (req.vendeur.id !== vendeurId && !req.isAdmin)) {
+        res.status(403).json({
+          success: false,
+          message: 'Accès refusé, vous ne pouvez consulter que vos propres boutiques'
         });
         return;
       }
@@ -148,6 +161,32 @@ export class BoutiqueController {
         success: false,
         message: 'Erreur lors de la récupération des boutiques du vendeur',
         error: error.message
+      });
+    }
+  }
+
+  /**
+   * Boutiques du vendeur connecté (sélecteur du tableau de bord) + limite autorisée
+   */
+  static async getMesBoutiques(req: Request, res: Response): Promise<void> {
+    try {
+      if (!req.vendeur) {
+        res.status(401).json({ success: false, message: 'Authentification requise' });
+        return;
+      }
+
+      const boutiques = await BoutiqueModel.getBoutiquesPourSelecteur(req.vendeur.id);
+
+      res.status(200).json({
+        success: true,
+        boutiques,
+        limite: MAX_BOUTIQUES_PAR_VENDEUR
+      });
+    } catch (error: any) {
+      logger.error('[getMesBoutiques] Erreur:', error);
+      res.status(500).json({
+        success: false,
+        message: 'Erreur lors de la récupération de vos boutiques'
       });
     }
   }
@@ -177,7 +216,7 @@ export class BoutiqueController {
         });
         return;
       }
-      
+
       
       // Générer un slug si non fourni
       if (!boutiqueData.slug) {
@@ -198,7 +237,16 @@ export class BoutiqueController {
         return;
       }
 
-      const nouvelleBoutique = await BoutiqueModel.createBoutique(boutiqueData);
+      // Limite de boutiques par vendeur, vérifiée de façon atomique avec l'insertion
+      const nouvelleBoutique = await BoutiqueModel.createBoutiqueAvecLimite(boutiqueData, MAX_BOUTIQUES_PAR_VENDEUR);
+      if (!nouvelleBoutique) {
+        res.status(400).json({
+          success: false,
+          code: 'LIMITE_BOUTIQUES',
+          message: `Vous avez atteint la limite de ${MAX_BOUTIQUES_PAR_VENDEUR} boutiques par compte`
+        });
+        return;
+      }
       void notifier('boutique_creee', {
         titre: 'Nouvelle boutique créée',
         lignes: [nouvelleBoutique.nom, `Lien : marche241.ga/${nouvelleBoutique.slug}`],
@@ -211,6 +259,21 @@ export class BoutiqueController {
         boutique: nouvelleBoutique
       });
     } catch (error: any) {
+      // Contraintes de la base : slug pris entre la vérification et l'insertion, ville absente
+      if (error.code === '23505') {
+        res.status(400).json({
+          success: false,
+          message: 'Ce slug est déjà utilisé par une autre boutique'
+        });
+        return;
+      }
+      if (error.code === '23502' && error.column === 'ville') {
+        res.status(400).json({
+          success: false,
+          message: 'La ville est obligatoire'
+        });
+        return;
+      }
       logger.error('[createBoutique] Erreur:', error);
       logger.error('[createBoutique] Stack:', error.stack);
       res.status(500).json({
