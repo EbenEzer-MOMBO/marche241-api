@@ -21,6 +21,7 @@ import { normaliserTauxMarge } from '../lib/marge/marge';
 import { montantAttenduPourPaiement } from '../lib/marge/montant-attendu';
 import { BoutiqueModel } from '../models/boutique.model';
 import { viaRelaisEbilling } from '../lib/ebilling-relais';
+import { CoupureOperateurService, OperateurIndisponibleErreur, doitCouperMoov } from '../services/coupure-operateur.service';
 
 /** Notification Telegram de l'équipe pour une commande payée (sans attente : n'interrompt jamais le flux). */
 function notifierEquipeCommande(commande: Commande, montantPaye: number, systeme: string | null | undefined): void {
@@ -193,6 +194,12 @@ export class PaiementController {
     }
   }
 
+  /** Opérateurs mobile money actuellement proposables au paiement. */
+  static async disponibilite(_req: Request, res: Response): Promise<void> {
+    const reprise = await CoupureOperateurService.repriseMoov();
+    res.status(200).json({ success: true, moov: { disponible: !reprise, reprise_a: reprise } });
+  }
+
   /**
    * Initialise un paiement mobile (Airtel Money ou Moov Money)
    * @param req Requête HTTP
@@ -215,6 +222,12 @@ export class PaiementController {
         firstname
       } = validatedData;
 
+      // Moov coupé : refuser avant de créer une facture eBilling
+      if (payment_system === 'moovmoney' && await CoupureOperateurService.repriseMoov()) {
+        const indisponible = new OperateurIndisponibleErreur();
+        res.status(503).json({ success: false, code: indisponible.code, message: indisponible.message });
+        return;
+      }
 
       // Récupérer le jeton d'accès
       const accessToken = await PaiementController.getAccessToken();
@@ -270,6 +283,11 @@ export class PaiementController {
     } catch (error: any) {
       logger.error('[PaiementController] Exception dans initierPaiementMobile:', error);
       logger.error('[PaiementController] Stack trace:', error.stack);
+
+      if (error instanceof OperateurIndisponibleErreur) {
+        res.status(503).json({ success: false, code: error.code, message: error.message });
+        return;
+      }
 
       res.status(500).json({
         success: false,
@@ -568,6 +586,13 @@ export class PaiementController {
 
       return response.data;
     } catch (error: any) {
+      // Opérateur et corps de la réponse eBilling : seule trace exploitable auprès de leur support
+      const statut: number | undefined = error.response?.status;
+      logger.error(`[PaiementController] Push USSD refusé (${ussdData.payment_system_name}, HTTP ${statut ?? 'sans réponse'}) : ${JSON.stringify(error.response?.data ?? null).slice(0, 500)}`);
+      if (doitCouperMoov(ussdData.payment_system_name, statut, ussdData.payer_msisdn)) {
+        await CoupureOperateurService.couperMoov();
+        throw new OperateurIndisponibleErreur();
+      }
       throw new Error(`Erreur lors de l'envoi du push USSD: ${error.message}`);
     }
   }

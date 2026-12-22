@@ -50,6 +50,7 @@ import {
   PagePublication,
   verifierSiNecessaire
 } from './meta-connexion.service';
+import { CoupureOperateurService, MESSAGE_MOOV_INDISPONIBLE, OperateurIndisponibleErreur } from './coupure-operateur.service';
 import { PaiementController } from '../controllers/paiement.controller';
 import { logger } from '../utils/logger';
 import { EmailService, LIBELLES_MOYEN_VERSEMENT } from './email.service';
@@ -538,6 +539,9 @@ export class BoostService {
     }
     const reference = `BOOST-${boost.id}-${Date.now()}`;
     const description = `Boost publicitaire ${boost.nom}`.slice(0, 100);
+    if (demande.mode !== 'carte' && demande.operateur === 'moovmoney' && await CoupureOperateurService.repriseMoov()) {
+      throw new BoostErreur(MESSAGE_MOOV_INDISPONIBLE, 503, 'OPERATEUR_INDISPONIBLE');
+    }
     const accessToken = await PaiementController.getAccessToken();
     const payeur = nomPayeur(demande.nom);
     const facture = await PaiementController.creerFacture(
@@ -573,7 +577,10 @@ export class BoostService {
     await PaiementController.envoyerUSSDPush(
       { bill_id: billId, payment_system_name: demande.operateur === 'moovmoney' ? 'moovmoney1' : 'airtelmoney', payer_msisdn: demande.msisdn },
       accessToken
-    );
+    ).catch((error) => {
+      if (error instanceof OperateurIndisponibleErreur) throw new BoostErreur(error.message, 503, error.code);
+      throw error;
+    });
     await BoostEvenementModel.creer(boost.id, 'paiement_initie', 'vendeur', { bill_id: billId, mode: 'mobile', operateur: demande.operateur });
     return { bill_id: billId, transaction_id: transaction.id };
   }
