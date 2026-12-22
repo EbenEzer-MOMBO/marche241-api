@@ -44,6 +44,7 @@ import { formaterFcfa } from '../lib/boost/devis';
 import { nomPayeur, DemandePaiement } from './boost.service';
 import { notifier } from './telegram.service';
 import { EvenementNotification } from '../config/notifications.config';
+import { CoupureOperateurService, MESSAGE_MOOV_INDISPONIBLE, OperateurIndisponibleErreur } from './coupure-operateur.service';
 import { PaiementController } from '../controllers/paiement.controller';
 import { PushService } from './push.service';
 import { logger } from '../utils/logger';
@@ -392,6 +393,9 @@ export class PubliciteService {
     }
     const reference = `PUB-${publicite.id}-${Date.now()}`;
     const description = `Bannière ${LIBELLES_FORMULE[publicite.formule]} Marché 241`.slice(0, 100);
+    if (demande.mode !== 'carte' && demande.operateur === 'moovmoney' && await CoupureOperateurService.repriseMoov()) {
+      throw new PubliciteErreur(MESSAGE_MOOV_INDISPONIBLE, 503, 'OPERATEUR_INDISPONIBLE');
+    }
     const accessToken = await PaiementController.getAccessToken();
     const payeur = nomPayeur(demande.nom);
     const facture = await PaiementController.creerFacture(
@@ -427,7 +431,10 @@ export class PubliciteService {
     await PaiementController.envoyerUSSDPush(
       { bill_id: billId, payment_system_name: demande.operateur === 'moovmoney' ? 'moovmoney1' : 'airtelmoney', payer_msisdn: demande.msisdn },
       accessToken
-    );
+    ).catch((error) => {
+      if (error instanceof OperateurIndisponibleErreur) throw new PubliciteErreur(error.message, 503, error.code);
+      throw error;
+    });
     await PubliciteEvenementModel.creer(publicite.id, 'paiement_initie', 'vendeur', { bill_id: billId, mode: 'mobile', operateur: demande.operateur });
     return { bill_id: billId, transaction_id: transaction.id };
   }

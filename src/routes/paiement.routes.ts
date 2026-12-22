@@ -10,6 +10,19 @@ const router = Router();
 
 /**
  * @swagger
+ * /api/v1/paiements/disponibilite:
+ *   get:
+ *     summary: Disponibilité des opérateurs mobile money
+ *     description: Moov Money est retiré 2 h après une erreur 500 du push USSD
+ *     tags: [Paiements]
+ *     responses:
+ *       200:
+ *         description: "{ success, moov: { disponible, reprise_a } }"
+ */
+router.get('/disponibilite', PaiementController.disponibilite);
+
+/**
+ * @swagger
  * /api/v1/paiements/mobile:
  *   post:
  *     summary: Initialise un paiement mobile (Airtel Money ou Moov Money)
