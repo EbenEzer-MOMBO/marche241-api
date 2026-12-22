@@ -190,7 +190,7 @@ export class PaiementController {
       return { isValid: true, commande };
     } catch (error: any) {
       logger.error(`[PaiementController] Erreur lors de la vérification du montant:`, error);
-      return { isValid: false, message: `Erreur lors de la vérification du montant: ${error.message || 'Erreur inconnue'}` };
+      return { isValid: false, message: 'Erreur lors de la vérification du montant' };
     }
   }
 
@@ -659,7 +659,7 @@ export class PaiementController {
         }
         return {
           success: false,
-          message: `Erreur lors de la communication avec le serveur de paiement: ${axiosError.message}`
+          message: 'Erreur lors de la communication avec le serveur de paiement'
         };
       }
 
@@ -832,9 +832,11 @@ export class PaiementController {
         state: billState
       };
     } catch (error: any) {
+      // Le détail reste dans les journaux : cette réponse est publique
+      logger.error('[PaiementController] Exception dans la vérification du paiement:', error);
       return {
         success: false,
-        message: `Erreur lors de la vérification: ${error.message}`
+        message: 'Erreur lors de la vérification'
       };
     }
   }

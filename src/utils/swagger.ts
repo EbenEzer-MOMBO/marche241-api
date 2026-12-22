@@ -70,6 +70,9 @@ const swaggerSpec = swaggerJSDoc(swaggerOptions);
  * @param app Application Express
  */
 export const setupSwagger = (app: Application): void => {
+  // La documentation décrit toute la surface de l'API : hors développement, activation explicite seulement.
+  if (process.env.NODE_ENV !== 'development' && process.env.SWAGGER_ENABLED !== 'true') return;
+
   // Route pour la documentation Swagger
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
   

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { selEmpreinteIp } from '../utils/ip.utils';
 import { withTransaction } from '../config/database';
 import { ProduitModel } from '../models/produit.model';
 import {
@@ -117,7 +118,7 @@ function notifierVendeur(publicite: Publicite, title: string, body: string): voi
 /** Empreinte d'IP (jamais l'IP en clair) : sert au comptage des visiteurs uniques et à l'anti-rafale. */
 export function empreinteIp(ip: string | null | undefined): string | null {
   if (!ip) return null;
-  const sel = process.env.JWT_SECRET || 'marche241';
+  const sel = selEmpreinteIp();
   return crypto.createHash('sha256').update(`${sel}:${ip}`).digest('hex');
 }
 
@@ -809,7 +810,12 @@ export class PubliciteService {
   /** URL de redirection d'un clic : celle enregistrée sur la publicité (jamais une URL fournie par la requête). */
   static async urlClic(id: number, page: PagePublicite, ip: string | null, compter: boolean): Promise<string> {
     const publicite = await PubliciteModel.getById(id);
-    if (publicite && compter) await PubliciteService.enregistrerInteraction(id, 'clic', page, ip);
+    if (publicite && compter) {
+      // La mesure ne doit jamais priver l'internaute de sa redirection
+      await PubliciteService.enregistrerInteraction(id, 'clic', page, ip).catch((err) =>
+        logger.error('[PubliciteService] clic non enregistré:', (err as Error)?.message)
+      );
+    }
     return publicite?.url_destination || frontendUrl();
   }
 }
