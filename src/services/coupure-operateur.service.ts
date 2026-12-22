@@ -16,9 +16,15 @@ export class OperateurIndisponibleErreur extends Error {
   }
 }
 
-/** Vrai si l'échec du push doit couper l'opérateur : Moov uniquement, réponse HTTP 500. */
-export function doitCouperMoov(systemeEbilling: string, statutHttp: number | undefined): boolean {
-  return systemeEbilling === 'moovmoney1' && statutHttp === 500;
+/** Numéro Moov gabonais (06…), avec ou sans indicatif 241. */
+const NUMERO_MOOV = /^(\+?241)?0?6\d{7}$/;
+
+/**
+ * Vrai si l'échec du push doit couper l'opérateur : réponse HTTP 500 pour un numéro Moov.
+ * La route de paiement est publique : un numéro d'un autre format ne doit pas pouvoir couper Moov pour tous.
+ */
+export function doitCouperMoov(systemeEbilling: string, statutHttp: number | undefined, msisdn: string | undefined): boolean {
+  return systemeEbilling === 'moovmoney1' && statutHttp === 500 && NUMERO_MOOV.test(msisdn ?? '');
 }
 
 /**

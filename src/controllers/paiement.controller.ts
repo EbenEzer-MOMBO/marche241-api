@@ -589,7 +589,7 @@ export class PaiementController {
       // Opérateur et corps de la réponse eBilling : seule trace exploitable auprès de leur support
       const statut: number | undefined = error.response?.status;
       logger.error(`[PaiementController] Push USSD refusé (${ussdData.payment_system_name}, HTTP ${statut ?? 'sans réponse'}) : ${JSON.stringify(error.response?.data ?? null).slice(0, 500)}`);
-      if (doitCouperMoov(ussdData.payment_system_name, statut)) {
+      if (doitCouperMoov(ussdData.payment_system_name, statut, ussdData.payer_msisdn)) {
         await CoupureOperateurService.couperMoov();
         throw new OperateurIndisponibleErreur();
       }
