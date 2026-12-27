@@ -1,4 +1,5 @@
 import Joi from 'joi';
+import { estUrlStockagePublic } from '../config/boost-video.config';
 import { MESSAGES_FR_BOOST } from './validation.schemas.boost';
 import { paiementPubliciteSchema } from './validation.schemas.publicite';
 
@@ -17,7 +18,13 @@ const champs = {
   canal: Joi.string().valid('email', 'whatsapp').label('Le canal'),
   objet: Joi.string().trim().max(120).allow(null, '').label("L'objet"),
   message: Joi.string().max(5000).allow('').label('Le message'),
-  image_url: Joi.string().trim().uri({ scheme: ['https', 'http'] }).max(2000).allow(null).label("L'image"),
+  // Image téléversée sur Marché 241 uniquement : une image externe pourrait être remplacée après la validation.
+  image_url: Joi.string()
+    .trim()
+    .max(2000)
+    .allow(null)
+    .custom((url: string, helpers) => (estUrlStockagePublic(url) ? url : helpers.message({ custom: 'Téléversez l’image depuis Marché 241' })))
+    .label("L'image"),
   texte_bouton: Joi.string().trim().max(30).allow(null, '').label('Le texte du bouton'),
   produit_id: id("L'ID du produit").allow(null),
   audience: Joi.string().valid('tous', 'acheteurs', 'importes').label("L'audience"),

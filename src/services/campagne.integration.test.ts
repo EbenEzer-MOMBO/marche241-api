@@ -25,6 +25,8 @@ let autreVendeur = '';
 let boutiqueId = 0;
 let produitId = 0;
 let etatResend: (to: string) => number = () => 200;
+let reponseMeta: () => { status: number; corps: object } = () => ({ status: 200, corps: { messages: [{ id: 'wamid' }] } });
+let pendantEnvoi: () => Promise<unknown> = async () => undefined;
 const emails: Array<{ to: string; from: string; subject: string; text: string; reply_to?: string; headers: Record<string, string> }> = [];
 const whatsapp: Array<{ to: string; template: any }> = [];
 const fetchReel = globalThis.fetch;
@@ -102,13 +104,15 @@ describe('Campagnes vendeurs — intégration HTTP (Postgres local)', { skip: UR
     globalThis.fetch = (async (url: string, init: { body: string }) => {
       const corps = JSON.parse(init.body);
       if (String(url).includes('api.resend.com')) {
+        await pendantEnvoi();
         const status = etatResend(corps.to);
         if (status === 200) emails.push(corps);
         return new Response(JSON.stringify(status === 200 ? { id: 'x' } : { message: `erreur ${status}` }), { status });
       }
       if (String(url).includes('graph.facebook.com')) {
-        whatsapp.push(corps);
-        return new Response(JSON.stringify({ messages: [{ id: 'wamid' }] }), { status: 200 });
+        const r = reponseMeta();
+        if (r.status === 200) whatsapp.push(corps);
+        return new Response(JSON.stringify(r.corps), { status: r.status });
       }
       throw new Error(`Appel externe inattendu : ${url}`);
     }) as unknown as typeof fetch;
@@ -267,6 +271,100 @@ describe('Campagnes vendeurs — intégration HTTP (Postgres local)', { skip: UR
     assert.equal((await solde()).whatsapp, avant.whatsapp + 1);
   });
 
+  test('WhatsApp : une panne de compte reporte, un destinataire refusé échoue et est recrédité', async () => {
+    const c = await creer({ canal: 'whatsapp', message: 'Encore un message pour vous' });
+    await soumettre(c.id);
+    await appel('POST', `/campagnes/admin/${c.id}/approuver`, { admin: true, corps: {} });
+    const avant = await solde();
+    const normal = reponseMeta;
+    reponseMeta = () => ({ status: 401, corps: { error: { code: 190, message: 'Jeton expiré' } } });
+    assert.deepEqual(await envoyer(), { envoyes: 0, echecs: 0, terminees: 0 });
+    reponseMeta = () => ({ status: 400, corps: { error: { code: 131026, message: 'Injoignable' } } });
+    assert.deepEqual(await envoyer(), { envoyes: 0, echecs: 1, terminees: 1 });
+    reponseMeta = normal;
+    assert.equal((await solde()).whatsapp, avant.whatsapp + 1);
+  });
+
+  test('arrêt pendant un lot : seuls les messages partis restent débités', async () => {
+    await appel('POST', '/campagnes/admin/credits', { admin: true, corps: { boutique_id: boutiqueId, emails: 50, motif: 'Test' } });
+    const chemin = `/campagnes/boutique/${boutiqueId}/contacts`;
+    await appel('POST', chemin, {
+      jeton: vendeur,
+      corps: { consentement: true, contacts: Array.from({ length: 10 }, (_, i) => ({ email: `lot${i}@test.ga` })) }
+    });
+    // Les campagnes restées en validation dans les tests précédents ne partent pas ; celle-ci est seule en cours.
+    const c = await creer({ ...EMAIL, audience: 'importes' });
+    const debut = (await solde()).emails;
+    const nombre = (await soumettre(c.id)).json.campagne.nb_destinataires;
+    assert.ok(nombre > 8);
+    await appel('POST', `/campagnes/admin/${c.id}/approuver`, { admin: true, corps: {} });
+    const partis = emails.length;
+    let arrete = false;
+    pendantEnvoi = async () => {
+      if (arrete) return;
+      arrete = true;
+      await appel('POST', `/campagnes/admin/${c.id}/annuler`, { admin: true, corps: { note: 'Arrêt demandé' } });
+    };
+    etatResend = (to) => (to === 'lot9@test.ga' ? 429 : 200);
+    await envoyer();
+    pendantEnvoi = async () => undefined;
+    etatResend = () => 200;
+    const envoyes = emails.length - partis;
+    assert.ok(envoyes <= 4, `le lot s'arrête au groupe en cours (${envoyes})`);
+    assert.equal((await solde()).emails, debut - envoyes);
+    await envoyer();
+    assert.equal((await solde()).emails, debut - envoyes, 'pas de double restitution');
+  });
+
+  test('une boutique suspendue n’envoie plus et ne peut pas être validée', async () => {
+    const ids = [(await creer({ ...EMAIL, audience: 'acheteurs' })).id, (await creer({ ...EMAIL, audience: 'importes' })).id];
+    await appel('DELETE', `/campagnes/boutique/${boutiqueId}/contacts`, { jeton: vendeur });
+    await appel('POST', `/campagnes/boutique/${boutiqueId}/contacts`, { jeton: vendeur, corps: { consentement: true, contacts: [{ email: 'seul@test.ga' }] } });
+    assert.equal((await soumettre(ids[1])).status, 200);
+    await sql.query(`UPDATE boutiques SET statut = 'suspendue' WHERE id = $1`, [boutiqueId]);
+    assert.equal((await appel('POST', `/campagnes/admin/${ids[1]}/approuver`, { admin: true, corps: {} })).json.code, 'BOUTIQUE_INACTIVE');
+    await sql.query(`UPDATE boutiques SET statut = 'active' WHERE id = $1`, [boutiqueId]);
+    assert.equal((await appel('POST', `/campagnes/admin/${ids[1]}/approuver`, { admin: true, corps: {} })).status, 200);
+    await sql.query(`UPDATE boutiques SET statut = 'suspendue' WHERE id = $1`, [boutiqueId]);
+    assert.equal((await envoyer()).envoyes, 0);
+    await sql.query(`UPDATE boutiques SET statut = 'active' WHERE id = $1`, [boutiqueId]);
+    assert.equal((await envoyer()).envoyes, 1);
+  });
+
+  test('une grande campagne ne bloque pas les autres', async () => {
+    const { CampagneEnvoiModel } = await import('../models/campagne.model');
+    const { rows } = await sql.query(
+      `INSERT INTO campagnes (boutique_id, vendeur_id, canal, statut, message) SELECT b.id, b.vendeur_id, 'email', 'en_cours', 'x' FROM boutiques b, generate_series(1, 2) WHERE b.id = $1 RETURNING id`,
+      [boutiqueId]
+    );
+    const [grande, petite] = rows.map((r) => r.id);
+    await sql.query(`INSERT INTO campagne_envois (campagne_id, destinataire) SELECT $1, 'g' || i FROM generate_series(1, 100) i`, [grande]);
+    await sql.query(`INSERT INTO campagne_envois (campagne_id, destinataire) SELECT $1, 'p' || i FROM generate_series(1, 5) i`, [petite]);
+    const lot = await CampagneEnvoiModel.reserver('email', 20);
+    assert.deepEqual([lot.length, lot.filter((e) => e.campagne_id === petite).length], [20, 5]);
+    await sql.query(`DELETE FROM campagnes WHERE id = ANY($1)`, [[grande, petite]]);
+  });
+
+  test('test e-mail : soumis à l’arrêt d’urgence, limité et compté', async () => {
+    const c = await creer(EMAIL);
+    const tester = () => appel('POST', `/campagnes/${c.id}/test`, { jeton: vendeur });
+    await appel('PUT', '/campagnes/admin/parametres', { admin: true, corps: { kill_switch: true, email_max_par_jour: 1000 } });
+    assert.equal((await tester()).json.code, 'CAMPAGNES_SUSPENDUES');
+    await appel('PUT', '/campagnes/admin/parametres', { admin: true, corps: { kill_switch: false } });
+    for (let i = 0; i < 5; i++) assert.equal((await tester()).status, 200);
+    assert.equal((await tester()).json.code, 'TESTS_MAX');
+  });
+
+  test('sécurité : identifiant exponentiel et image externe refusés', async () => {
+    // « 1e0 » : parseInt donne 1 et Joi 1 ; « 1e1 » : parseInt donne 1 mais Joi 10.
+    for (const [methode, suffixe] of [['GET', ''], ['GET', '/contacts'], ['DELETE', '/contacts']]) {
+      assert.equal((await appel(methode, `/campagnes/boutique/${boutiqueId}e1${suffixe}`, { jeton: vendeur })).status, 400);
+    }
+    const image = (image_url: string) => appel('POST', '/campagnes', { jeton: vendeur, corps: { boutique_id: boutiqueId, ...EMAIL, image_url } });
+    assert.equal((await image('https://pirate.test/a.png')).status, 400);
+    assert.equal((await image('https://cdn.test/okani/a.png')).status, 201);
+  });
+
   test('back-office : liste sans brouillons, soldes et détail', async () => {
     const r = await appel('GET', '/campagnes/admin', { admin: true });
     assert.equal(r.status, 200);
@@ -274,5 +372,12 @@ describe('Campagnes vendeurs — intégration HTTP (Postgres local)', { skip: UR
     assert.equal(r.json.soldes[0].total_achats_fcfa, 5000);
     const d = await appel('GET', `/campagnes/admin/${r.json.campagnes[0].id}`, { admin: true });
     assert.ok(d.json.envois.length > 0);
+  });
+
+  test('suppression d’une boutique : possible avec des crédits offerts, refusée avec un pack payé', async () => {
+    const { rows } = await sql.query(`INSERT INTO boutiques (nom, slug, vendeur_id, statut) SELECT 'Neuve', 'neuve', vendeur_id, 'active' FROM boutiques WHERE id = $1 RETURNING id`, [boutiqueId]);
+    await appel('POST', '/campagnes/admin/credits', { admin: true, corps: { boutique_id: rows[0].id, emails: 5, motif: 'Essai' } });
+    await sql.query(`DELETE FROM boutiques WHERE id = $1`, [rows[0].id]);
+    await assert.rejects(sql.query(`DELETE FROM boutiques WHERE id = $1`, [boutiqueId]));
   });
 });

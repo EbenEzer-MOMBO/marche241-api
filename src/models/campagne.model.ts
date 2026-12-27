@@ -96,6 +96,25 @@ export class CampagneModel {
     return rowCount ? CampagneModel.getById(id, executeur) : null;
   }
 
+  /**
+   * Campagnes arrêtées pendant qu'un lot partait et dont des messages n'ont finalement pas été envoyés :
+   * plus de crédits retenus que de messages partis.
+   */
+  static async aRegulariser(): Promise<number[]> {
+    const { rows } = await query<{ id: number }>(
+      `SELECT c.id FROM campagnes c
+       WHERE c.statut = 'annulee' AND c.date_cloture > NOW() - INTERVAL '3 days'
+         AND -(SELECT COALESCE(SUM(m.emails + m.whatsapp), 0) FROM campagne_mouvements m WHERE m.campagne_id = c.id)
+             > (SELECT COUNT(*) FROM campagne_envois e WHERE e.campagne_id = c.id AND e.statut IN ('envoye', 'en_cours'))`
+    );
+    return rows.map((r) => r.id);
+  }
+
+  /** Verrouille la campagne jusqu'à la fin de la transaction. */
+  static async verrouiller(id: number, client: PoolClient): Promise<void> {
+    await client.query(`SELECT 1 FROM campagnes WHERE id = $1 FOR UPDATE`, [id]);
+  }
+
   static async supprimer(id: number): Promise<boolean> {
     const { rowCount } = await query(`DELETE FROM campagnes WHERE id = $1 AND statut IN ('brouillon', 'refusee')`, [id]);
     return (rowCount ?? 0) > 0;
@@ -112,6 +131,16 @@ export class CampagneModel {
 }
 
 export class CampagneEnvoiModel {
+  /** Parmi ces campagnes, celles qui peuvent encore partir (ni arrêtées, ni d'une boutique suspendue). */
+  static async envoyables(campagneIds: number[]): Promise<Set<number>> {
+    const { rows } = await query<{ id: number }>(
+      `SELECT c.id FROM campagnes c JOIN boutiques b ON b.id = c.boutique_id
+       WHERE c.id = ANY($1::int[]) AND c.statut = 'en_cours' AND b.statut = 'active'`,
+      [campagneIds]
+    );
+    return new Set(rows.map((r) => r.id));
+  }
+
   static async remplir(campagneId: number, destinataires: Destinataire[], executeur: Executeur): Promise<void> {
     await executeur.query(`DELETE FROM campagne_envois WHERE campagne_id = $1`, [campagneId]);
     await executeur.query(
@@ -131,15 +160,23 @@ export class CampagneEnvoiModel {
     );
   }
 
-  /** Réserve un lot à envoyer ; SKIP LOCKED évite qu'une seconde instance prenne les mêmes lignes. */
+  /**
+   * Réserve un lot, partagé à tour de rôle entre les campagnes en cours pour qu'une grande liste ne
+   * bloque pas les autres ; SKIP LOCKED évite qu'une seconde instance prenne les mêmes lignes.
+   */
   static async reserver(canal: CanalCampagne, limite: number): Promise<CampagneEnvoi[]> {
     const { rows } = await query<CampagneEnvoi>(
       `UPDATE campagne_envois SET statut = 'en_cours', date_modification = NOW()
        WHERE id IN (
-         SELECT e.id FROM campagne_envois e JOIN campagnes c ON c.id = e.campagne_id
-         WHERE e.statut = 'en_attente' AND c.statut = 'en_cours' AND c.canal = $1
-           AND (c.envoyer_apres IS NULL OR c.envoyer_apres <= NOW())
-         ORDER BY e.id LIMIT $2 FOR UPDATE OF e SKIP LOCKED
+         SELECT e.id FROM campagne_envois e
+         JOIN (
+           SELECT f.id, ROW_NUMBER() OVER (PARTITION BY f.campagne_id ORDER BY f.id) AS rang
+           FROM campagne_envois f JOIN campagnes c ON c.id = f.campagne_id JOIN boutiques b ON b.id = c.boutique_id
+           WHERE f.statut = 'en_attente' AND c.statut = 'en_cours' AND c.canal = $1 AND b.statut = 'active'
+             AND (c.envoyer_apres IS NULL OR c.envoyer_apres <= NOW())
+         ) r ON r.id = e.id
+         WHERE e.statut = 'en_attente'
+         ORDER BY r.rang, e.id LIMIT $2 FOR UPDATE OF e SKIP LOCKED
        )
        RETURNING id, campagne_id, nom, destinataire`,
       [canal, limite]
@@ -172,11 +209,22 @@ export class CampagneEnvoiModel {
 
   static async envoyesDepuis24h(canal: CanalCampagne): Promise<number> {
     const { rows } = await query<{ total: number }>(
-      `SELECT COUNT(*)::int AS total FROM campagne_envois e JOIN campagnes c ON c.id = e.campagne_id
-       WHERE e.statut = 'envoye' AND e.date_modification > NOW() - INTERVAL '24 hours' AND c.canal = $1`,
+      `SELECT ((SELECT COUNT(*) FROM campagne_envois e JOIN campagnes c ON c.id = e.campagne_id
+                WHERE e.statut = 'envoye' AND e.date_modification > NOW() - INTERVAL '24 hours' AND c.canal = $1)
+             + (SELECT COUNT(*) FROM campagne_tests WHERE $1 = 'email' AND date_creation > NOW() - INTERVAL '24 hours'))::int AS total`,
       [canal]
     );
     return rows[0].total;
+  }
+
+  /** Enregistre un e-mail de test si le vendeur n'a pas atteint sa limite sur 24 heures. */
+  static async compterTest(vendeurId: number, maximum: number): Promise<boolean> {
+    const { rowCount } = await query(
+      `INSERT INTO campagne_tests (vendeur_id) SELECT $1::int
+       WHERE (SELECT COUNT(*) FROM campagne_tests WHERE vendeur_id = $1 AND date_creation > NOW() - INTERVAL '24 hours') < $2`,
+      [vendeurId, maximum]
+    );
+    return (rowCount ?? 0) > 0;
   }
 
   static async echantillon(campagneId: number): Promise<Array<{ nom: string | null; destinataire: string; statut: string; erreur: string | null }>> {
@@ -278,6 +326,16 @@ export class CampagneCreditModel {
       [boutiqueId]
     );
     return rows[0];
+  }
+
+  /** Crédits débités pour une campagne et qui ne correspondent à aucun message parti ou en train de partir. */
+  static async aRestituer(campagneId: number, client: PoolClient): Promise<number> {
+    const { rows } = await client.query<{ du: number }>(
+      `SELECT (-(SELECT COALESCE(SUM(emails + whatsapp), 0) FROM campagne_mouvements WHERE campagne_id = $1)
+              - (SELECT COUNT(*) FROM campagne_envois WHERE campagne_id = $1 AND statut IN ('envoye', 'en_cours')))::int AS du`,
+      [campagneId]
+    );
+    return Math.max(0, rows[0].du);
   }
 
   static async aDejaRecuDesCredits(boutiqueId: number): Promise<boolean> {

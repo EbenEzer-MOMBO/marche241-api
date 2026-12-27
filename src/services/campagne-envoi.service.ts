@@ -1,4 +1,4 @@
-import { Campagne } from '../lib/database-types';
+import { Campagne, CanalCampagne } from '../lib/database-types';
 import { lienCampagne, personnaliser } from '../lib/campagne/contenu';
 import { normaliserTelephone } from '../lib/campagne/coordonnees';
 import {
@@ -37,6 +37,13 @@ async function chargerCampagnes(envois: CampagneEnvoi[]): Promise<Map<number, Ca
   return campagnes;
 }
 
+/** Relu avant chaque message : un arrêt d'urgence ou une campagne stoppée interrompt aussi le lot en cours. */
+async function campagnesEnvoyables(canal: CanalCampagne, campagnes: Map<number, Campagne>): Promise<Set<number>> {
+  const parametres = await CampagneParametresModel.lire();
+  if (parametres.kill_switch || (canal === 'whatsapp' && !parametres.whatsapp_actif)) return new Set();
+  return CampagneEnvoiModel.envoyables([...campagnes.keys()]);
+}
+
 export class CampagneEnvoiService {
   private static enCours = false;
 
@@ -63,6 +70,7 @@ export class CampagneEnvoiService {
         await CampagneService.terminer(id);
         bilan.terminees += 1;
       }
+      for (const id of await CampagneModel.aRegulariser()) await CampagneService.regulariser(id);
       return bilan;
     } finally {
       CampagneEnvoiService.enCours = false;
@@ -80,9 +88,14 @@ export class CampagneEnvoiService {
 
     for (let i = 0; i < envois.length; i += EMAILS_SIMULTANES) {
       const reportes: string[] = [];
+      const envoyables = await campagnesEnvoyables('email', campagnes);
       await Promise.all(
         envois.slice(i, i + EMAILS_SIMULTANES).map(async (envoi) => {
           const campagne = campagnes.get(envoi.campagne_id) as Campagne;
+          if (!envoyables.has(campagne.id)) {
+            await CampagneEnvoiModel.marquer([envoi.id], 'en_attente');
+            return;
+          }
           if (desinscrits.get(campagne.boutique_id)?.has(envoi.destinataire)) {
             await CampagneEnvoiModel.marquer([envoi.id], 'desinscrit');
             return;
@@ -117,14 +130,18 @@ export class CampagneEnvoiService {
     const desinscrits = new Set((await CampagneDesinscriptionModel.telephones()).map((t) => normaliserTelephone(t)));
     const { name, language } = META_TEMPLATES.campagneBoutique;
 
-    for (const envoi of envois) {
+    for (const [i, envoi] of envois.entries()) {
+      if (!(await campagnesEnvoyables('whatsapp', campagnes)).has(envoi.campagne_id)) {
+        await CampagneEnvoiModel.marquer([envoi.id], 'en_attente');
+        continue;
+      }
       if (desinscrits.has(envoi.destinataire)) {
         await CampagneEnvoiModel.marquer([envoi.id], 'desinscrit');
         continue;
       }
       const campagne = campagnes.get(envoi.campagne_id) as Campagne;
       const base = `${frontendUrl()}/`;
-      const id = await WhatsAppService.sendTemplateMessage(
+      const resultat = await WhatsAppService.envoyerTemplate(
         envoi.destinataire,
         name,
         language,
@@ -134,9 +151,23 @@ export class CampagneEnvoiService {
           suffixe: lienCampagne(campagne, frontendUrl()).slice(base.length)
         })
       );
-      await CampagneEnvoiModel.marquer([envoi.id], id ? 'envoye' : 'echec', id ? null : 'Message refusé par WhatsApp');
-      if (id) bilan.envoyes += 1;
-      else bilan.echecs += 1;
+      if (resultat.etat === 'envoye') {
+        await CampagneEnvoiModel.marquer([envoi.id], 'envoye');
+        bilan.envoyes += 1;
+        continue;
+      }
+      if (resultat.etat === 'reporte') {
+        await CampagneEnvoiModel.marquer([envoi.id], 'en_attente', resultat.erreur);
+      } else {
+        await CampagneEnvoiModel.marquer([envoi.id], 'echec', resultat.erreur);
+        bilan.echecs += 1;
+      }
+      if (resultat.etat !== 'echec') {
+        // Panne, quota ou modèle suspendu : le reste du lot repartira plus tard.
+        await CampagneEnvoiModel.marquer(envois.slice(i + 1).map((e) => e.id), 'en_attente');
+        logger.warn(`[CampagneEnvoi] Messages WhatsApp reportés : ${resultat.erreur}`);
+        return;
+      }
     }
   }
 }

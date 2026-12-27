@@ -107,7 +107,8 @@ export const CampagneController = {
   }),
 
   tester: action("l'envoi du test", async (req, res) => {
-    const email = await CampagneService.envoyerTest(await campagneDuVendeur(req));
+    const campagne = await campagneDuVendeur(req);
+    const email = await CampagneService.envoyerTest(campagne, await boutiqueExistante(campagne.boutique_id));
     res.json({ success: true, message: `E-mail de test envoyé à ${email}` });
   }),
 

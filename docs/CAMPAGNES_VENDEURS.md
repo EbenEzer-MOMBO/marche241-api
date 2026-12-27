@@ -19,7 +19,7 @@ Acheteurs (commandes payées) et contacts importés par le vendeur, qui atteste 
 
 ## Envoi
 
-Chaque minute, de 8 h à 20 h (Libreville), dans la limite des plafonds glissants sur 24 h `email_max_par_jour` et `whatsapp_max_par_jour`. `kill_switch` suspend tout.
+Chaque minute, de 8 h à 20 h (Libreville), dans la limite des plafonds glissants sur 24 h `email_max_par_jour` et `whatsapp_max_par_jour`. `kill_switch` suspend tout, y compris le lot en cours et les e-mails de test (5 par vendeur et par jour, comptés dans le plafond). Les campagnes en cours se partagent chaque lot à tour de rôle. Une panne (Resend, Meta, quota, modèle suspendu) reporte les messages ; seul un refus propre au destinataire est un échec. Une boutique qui n'est plus active n'envoie plus.
 Le plafond e-mail est de 50 par défaut, car l'offre gratuite de Resend s'arrête à 100 e-mails par jour, codes de connexion compris. L'augmenter seulement après passage à une offre payante.
 
 Variables facultatives : `RESEND_API_KEY_CAMPAGNES` et `MAIL_FROM_CAMPAGNES` pour isoler la réputation d'envoi des campagnes (sous-domaine dédié).

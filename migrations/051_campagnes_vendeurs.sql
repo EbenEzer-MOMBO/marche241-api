@@ -38,8 +38,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_campagne_contacts_telephone ON campagne_con
 -- 3. Campagnes
 CREATE TABLE IF NOT EXISTS campagnes (
     id SERIAL PRIMARY KEY,
-    boutique_id INTEGER NOT NULL REFERENCES boutiques(id),
-    vendeur_id INTEGER NOT NULL REFERENCES vendeurs(id),
+    boutique_id INTEGER NOT NULL REFERENCES boutiques(id) ON DELETE CASCADE,
+    vendeur_id INTEGER NOT NULL REFERENCES vendeurs(id) ON DELETE CASCADE,
     canal VARCHAR(20) NOT NULL,
     statut VARCHAR(20) NOT NULL DEFAULT 'brouillon',
     objet VARCHAR(120) NULL,
@@ -90,11 +90,21 @@ CREATE TABLE IF NOT EXISTS campagne_desinscriptions (
     PRIMARY KEY (boutique_id, email)
 );
 
--- 6. Achats de packs de crédits
+-- 5 bis. E-mails de test, comptés dans le plafond quotidien
+CREATE TABLE IF NOT EXISTS campagne_tests (
+    id SERIAL PRIMARY KEY,
+    vendeur_id INTEGER NOT NULL REFERENCES vendeurs(id) ON DELETE CASCADE,
+    date_creation TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_campagne_tests_date ON campagne_tests(date_creation);
+
+-- 6. Achats de packs de crédits. Une boutique supprimée emporte ses crédits, mais un pack payé la conserve
+-- (transactions.campagne_achat_id est sans cascade), comme une commande.
 CREATE TABLE IF NOT EXISTS campagne_achats (
     id SERIAL PRIMARY KEY,
-    boutique_id INTEGER NOT NULL REFERENCES boutiques(id),
-    vendeur_id INTEGER NOT NULL REFERENCES vendeurs(id),
+    boutique_id INTEGER NOT NULL REFERENCES boutiques(id) ON DELETE CASCADE,
+    vendeur_id INTEGER NOT NULL REFERENCES vendeurs(id) ON DELETE CASCADE,
     pack VARCHAR(40) NOT NULL,
     emails INTEGER NOT NULL,
     whatsapp INTEGER NOT NULL,
@@ -111,7 +121,7 @@ CREATE INDEX IF NOT EXISTS idx_campagne_achats_boutique ON campagne_achats(bouti
 -- 7. Mouvements de crédits : le solde d'une boutique est leur somme
 CREATE TABLE IF NOT EXISTS campagne_mouvements (
     id SERIAL PRIMARY KEY,
-    boutique_id INTEGER NOT NULL REFERENCES boutiques(id),
+    boutique_id INTEGER NOT NULL REFERENCES boutiques(id) ON DELETE CASCADE,
     type VARCHAR(20) NOT NULL,
     emails INTEGER NOT NULL DEFAULT 0,
     whatsapp INTEGER NOT NULL DEFAULT 0,

@@ -1,3 +1,4 @@
+import { PoolClient } from 'pg';
 import { withTransaction } from '../config/database';
 import {
   AudienceCampagne,
@@ -21,6 +22,7 @@ import {
   CampagneParametresModel,
   DonneesCampagne
 } from '../models/campagne.model';
+import { BoutiqueModel } from '../models/boutique.model';
 import { ProduitModel } from '../models/produit.model';
 import { PaiementController } from '../controllers/paiement.controller';
 import { DemandePaiement, nomPayeur } from './boost.service';
@@ -48,6 +50,7 @@ export class CampagneErreur extends Error {
 }
 
 const CONTACTS_MAX = 20_000;
+const TESTS_MAX_PAR_JOUR = 5;
 const LIBELLES_CANAL: Record<CanalCampagne, string> = { email: 'e-mail', whatsapp: 'WhatsApp' };
 const statutPerime = () => new CampagneErreur('La campagne a changé entre-temps, rechargez la page', 409, 'CAMPAGNE_STATUT');
 
@@ -231,12 +234,22 @@ export class CampagneService {
   }
 
   /** E-mail d'essai envoyé au vendeur lui-même, sans débit. */
-  static async envoyerTest(campagne: Campagne): Promise<string> {
+  static async envoyerTest(campagne: Campagne, boutique: Boutique): Promise<string> {
     if (campagne.canal !== 'email') throw new CampagneErreur('Le test est réservé aux campagnes e-mail', 400, 'TEST_INDISPONIBLE');
     const erreurs = CampagneService.erreursContenu(campagne);
     if (erreurs.length) throw new CampagneErreur('La campagne est incomplète', 400, 'VALIDATION_ERROR', erreurs);
     const email = normaliserEmail(campagne.vendeur_email);
     if (!email) throw new CampagneErreur('Aucune adresse e-mail sur votre compte', 400, 'EMAIL_ABSENT');
+    const parametres = await CampagneParametresModel.lire();
+    const raison = await CampagneService.raisonRefus(boutique, parametres);
+    if (raison) throw new CampagneErreur(raison, 403, 'CAMPAGNES_FERMEES');
+    if (parametres.kill_switch) throw new CampagneErreur('Les envois sont momentanément suspendus', 503, 'CAMPAGNES_SUSPENDUES');
+    if (
+      (await CampagneEnvoiModel.envoyesDepuis24h('email')) >= parametres.email_max_par_jour ||
+      !(await CampagneEnvoiModel.compterTest(campagne.vendeur_id, TESTS_MAX_PAR_JOUR))
+    ) {
+      throw new CampagneErreur('Limite d’e-mails de test atteinte, réessayez demain', 429, 'TESTS_MAX');
+    }
     const resultat = await CampagneService.envoyerEmail(campagne, campagne.vendeur_nom ?? null, email, `campagne-test-${campagne.id}-${Date.now()}`);
     if (resultat.etat !== 'envoye') throw new CampagneErreur('L’e-mail de test n’a pas pu partir, réessayez plus tard', 502, 'TEST_ECHOUE');
     return email;
@@ -264,7 +277,10 @@ export class CampagneService {
   }
 
   static async approuver(id: number, valideur: string): Promise<Campagne> {
-    await CampagneService.getById(id);
+    const campagne = await CampagneService.getById(id);
+    if ((await BoutiqueModel.getBoutiqueById(campagne.boutique_id))?.statut !== 'active') {
+      throw new CampagneErreur('Cette boutique n’est plus active : la campagne ne peut pas partir', 409, 'BOUTIQUE_INACTIVE');
+    }
     const maj = await CampagneModel.changerStatut(id, ['en_validation'], 'en_cours', { valide_par: valideur, date_validation: new Date() });
     if (!maj) throw statutPerime();
     notifierVendeur(maj, 'Campagne validée', `Votre campagne part vers ${maj.nb_destinataires} contacts.`);
@@ -317,16 +333,28 @@ export class CampagneService {
     return withTransaction(async (client) => {
       const maj = await CampagneModel.changerStatut(id, depuis, vers, { date_cloture: new Date(), ...(note ? { note_revue: note } : {}) }, client);
       if (!maj) throw statutPerime();
-      await CampagneEnvoiModel.annulerRestants(id, client);
-      const finale = (await CampagneModel.getById(id, client)) as Campagne;
-      if (finale.nb_non_envoyes > 0) {
-        await CampagneCreditModel.ajouter(
-          finale.boutique_id,
-          { type: 'restitution', ...credits(finale.canal, finale.nb_non_envoyes), campagne_id: id, motif: 'Messages non envoyés', acteur },
-          client
-        );
-      }
-      return finale;
+      await CampagneService.restituer(maj, acteur, client);
+      return (await CampagneModel.getById(id, client)) as Campagne;
+    });
+  }
+
+  /** Annule les messages restants et recrédite tout ce qui n'est pas parti. Rejouable sans double restitution. */
+  private static async restituer(campagne: Campagne, acteur: string, client: PoolClient): Promise<void> {
+    await CampagneEnvoiModel.annulerRestants(campagne.id, client);
+    const du = await CampagneCreditModel.aRestituer(campagne.id, client);
+    if (!du) return;
+    await CampagneCreditModel.ajouter(
+      campagne.boutique_id,
+      { type: 'restitution', ...credits(campagne.canal, du), campagne_id: campagne.id, motif: 'Messages non envoyés', acteur },
+      client
+    );
+  }
+
+  /** Campagne arrêtée pendant l'envoi d'un lot : recrédite les messages du lot qui ne sont pas partis. */
+  static async regulariser(id: number): Promise<void> {
+    await withTransaction(async (client) => {
+      await CampagneModel.verrouiller(id, client);
+      await CampagneService.restituer((await CampagneModel.getById(id, client)) as Campagne, 'systeme', client);
     });
   }
 
