@@ -59,5 +59,6 @@ test('marge plafonnée : elle remplace le taux sur le paiement complet', () => {
 
   assert.equal(montantAttenduPourPaiement('paiement_complet', billet, 10, 10_000)?.montant, 140_000);
   assert.equal(montantAttenduPourPaiement('paiement_complet', billet, 10, null)?.montant, 143_000);
+  assert.equal(montantAttenduPourPaiement('acompte', billet, 10, 10_000)?.montant, 70_000);
   assert.match(montantAttenduPourPaiement('paiement_complet', billet, 10, 10_000)?.description ?? '', /plafonnée/);
 });

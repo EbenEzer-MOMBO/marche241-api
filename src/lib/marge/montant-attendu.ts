@@ -50,8 +50,10 @@ export const montantAttenduPourPaiement = (
     }
 
     case 'acompte': {
-      const montant = avecMarge(Math.round(totalCommandeHT * ACOMPTE_POURCENTAGE), taux);
-      return { montant, typeInconnu: false, description: `acompte 50% (50% de (${totalArticles} + ${fraisLivraison}) + ${taux}% = ${montant})` };
+      const montant = margePlafonnee === null
+        ? avecMarge(Math.round(totalCommandeHT * ACOMPTE_POURCENTAGE), taux)
+        : Math.round(montantComplet * ACOMPTE_POURCENTAGE);
+      return { montant, typeInconnu: false, description: `acompte 50% (50% de (${totalArticles} + ${fraisLivraison}) + ${libelleMarge} = ${montant})` };
     }
 
     case 'complement':
