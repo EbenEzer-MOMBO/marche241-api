@@ -32,6 +32,7 @@ CRON_SECRET_KEY=...
 | Client `confirmee` (paiement live ou réconciliation cron) | `confirmation_de_commande` | `fr` |
 | Client `expedie` | `commande_expediee` | `fr` |
 | Client `livree` | `commande_livree_notification` | `fr` |
+| Campagne d’un vendeur (cf. `CAMPAGNES_VENDEURS.md`) | `campagne_boutique` | `fr` |
 | Client `annulee` (cron orphelines / PATCH) | `commande_annulee_notification` | `fr` |
 | Paiement échoué / encore `ready` après 1h | `tentative_de_paiement_echouee` | `fr` |
 | Vendeur nouvelle commande (au paiement → `confirmee`) | `confirmation_de_commande_vendeur` | `fr` |

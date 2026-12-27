@@ -29,6 +29,7 @@ d'importance (la tâche ne retire que les badges de plus de 7 jours), mais à v�
 | Réconciliation des paiements en attente | toutes les 15 min | `/api/v1/cron/expirer-transactions/execute` |
 | Annulation des commandes orphelines | toutes les 30 min | `/api/v1/cron/annuler-commandes-orphelines` |
 | Statuts des publicités | toutes les heures, minute 5 | `/api/v1/cron/publicites/statuts` |
+| Envois des campagnes vendeurs | toutes les minutes | `/api/v1/cron/campagnes/envois` |
 | Synchronisation des boosts Meta | toutes les heures, minute 20 | `/api/v1/cron/boosts/sync` |
 | Relances des boosts non finalisés | toutes les heures, minute 40 | `/api/v1/cron/boosts/relances` |
 | Livraison automatique des commandes confirmées | chaque jour à 09:00 | `/api/v1/cron/livraison-auto` |

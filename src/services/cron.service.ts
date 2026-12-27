@@ -42,6 +42,9 @@ export class CronService {
     // Publicité interne : début/fin de diffusion, libération des semaines non payées
     this.scheduleStatutsPublicites();
 
+    // Campagnes des vendeurs : file d'envoi
+    this.scheduleEnvoisCampagnes();
+
     console.log('[CronService] Tâches planifiées initialisées avec succès');
   }
 
@@ -166,6 +169,27 @@ export class CronService {
 
     this.jobs.set(jobName, task);
     console.log(`[CronService] Tâche planifiée: ${jobName} - Toutes les heures`);
+  }
+
+  /**
+   * Envoie un lot des campagnes e-mail et WhatsApp validées, chaque minute (de 8 h à 20 h, heure de Libreville).
+   */
+  static scheduleEnvoisCampagnes(): void {
+    const jobName = 'envois-campagnes';
+
+    const task = cron.schedule('* * * * *', async () => {
+      try {
+        const { CampagneEnvoiService } = await import('./campagne-envoi.service');
+        const r = await CampagneEnvoiService.traiterFile();
+        if (r.envoyes + r.echecs > 0) {
+          logger.info(`[CronService] Campagnes : ${r.envoyes} envoyé(s), ${r.echecs} échec(s), ${r.terminees} terminée(s)`);
+        }
+      } catch (error) {
+        logger.error('[CronService] Erreur lors des envois de campagnes:', error);
+      }
+    });
+
+    this.jobs.set(jobName, task);
   }
 
   /**

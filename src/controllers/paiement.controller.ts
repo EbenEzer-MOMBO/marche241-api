@@ -14,6 +14,8 @@ import { BoostModel } from '../models/boost.model';
 import { BoostService } from '../services/boost.service';
 import { PubliciteModel } from '../models/publicite.model';
 import { PubliciteService } from '../services/publicite.service';
+import { CampagneAchatModel } from '../models/campagne.model';
+import { CampagneService } from '../services/campagne.service';
 import { logger } from '../utils/logger';
 import { notifier } from '../services/telegram.service';
 import { formaterFcfa } from '../lib/boost/devis';
@@ -130,6 +132,22 @@ export class PaiementController {
           return {
             isValid: false,
             message: `Montant de la transaction (${transaction.montant} FCFA) non conforme au montant de la publicité (${publicite.total_fcfa} FCFA)`
+          };
+        }
+        return { isValid: true };
+      }
+
+      // Pack de crédits d'envoi : prix figé à l'achat
+      if (transaction.campagne_achat_id) {
+        const achat = await CampagneAchatModel.getById(transaction.campagne_achat_id);
+        if (!achat) {
+          return { isValid: false, message: `Achat de pack ${transaction.campagne_achat_id} non trouvé` };
+        }
+        if (Math.abs(achat.total_fcfa - transaction.montant) > 1) {
+          logger.error(`[PaiementController] Montant pack incorrect: ${transaction.montant} au lieu de ${achat.total_fcfa}`);
+          return {
+            isValid: false,
+            message: `Montant de la transaction (${transaction.montant} FCFA) non conforme au prix du pack (${achat.total_fcfa} FCFA)`
           };
         }
         return { isValid: true };
@@ -737,6 +755,15 @@ export class PaiementController {
           }
         }
 
+        // Pack de crédits d'envoi : crédité sur le solde de la boutique
+        if (transaction.campagne_achat_id) {
+          try {
+            await CampagneService.confirmerAchat(transaction.campagne_achat_id);
+          } catch (campagneError: any) {
+            logger.error(`[PaiementController] Crédit du pack ${transaction.campagne_achat_id}:`, campagneError.message);
+          }
+        }
+
         if (transaction.commande_id && commande) {
           const montantPaye = await CommandeModel.getMontantPaye(transaction.commande_id);
 
@@ -917,7 +944,7 @@ export class PaiementController {
             transaction.numero_telephone;
 
           // Le message d'échec WhatsApp concerne une commande : pas d'envoi pour un boost
-          if (phone && !transaction.boost_id && !transaction.publicite_id) {
+          if (phone && !transaction.boost_id && !transaction.publicite_id && !transaction.campagne_achat_id) {
             try {
               const messageId = await WhatsAppService.notifyPaymentFailed(phone);
               if (messageId) {
@@ -939,6 +966,8 @@ export class PaiementController {
               ? 'Paiement de boost non abouti'
               : transaction.publicite_id
                 ? 'Paiement de bannière non abouti'
+                : transaction.campagne_achat_id
+                ? 'Paiement de pack d\'envoi non abouti'
                 : 'Paiement de commande non abouti',
             lignes: [
               `Montant : ${formaterFcfa(transaction.montant)}`,
@@ -946,6 +975,8 @@ export class PaiementController {
                 ? `Boost #${transaction.boost_id}`
                 : transaction.publicite_id
                   ? `Bannière #${transaction.publicite_id}`
+                  : transaction.campagne_achat_id
+                  ? `Pack d'envoi #${transaction.campagne_achat_id}`
                   : `Commande #${transaction.commande_id}`,
               `Facture eBilling ${billId} restée « ${billState} » après ${timeoutMinutes} min`
             ],

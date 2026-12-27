@@ -7,6 +7,7 @@
 export const GROUPES_NOTIFICATION = [
   { code: 'boosts', nom: 'Boosts publicitaires' },
   { code: 'publicites', nom: 'Bannières sponsorisées' },
+  { code: 'campagnes', nom: 'Campagnes des vendeurs' },
   { code: 'commandes', nom: 'Commandes & paiements' },
   { code: 'avis', nom: 'Avis clients' },
   { code: 'versements', nom: 'Versements' },
@@ -21,6 +22,8 @@ export const EVENEMENTS_NOTIFICATION = [
   { code: 'boost_erreur_meta', groupe: 'boosts', nom: 'Erreur de publication Meta', emoji: '⚠️' },
   { code: 'boost_rejete_meta', groupe: 'boosts', nom: 'Publicité rejetée par Meta', emoji: '⛔' },
   { code: 'boost_a_rembourser', groupe: 'boosts', nom: 'Remboursement de boost à faire', emoji: '💸' },
+  { code: 'campagne_a_valider', groupe: 'campagnes', nom: 'Campagne vendeur à valider', emoji: '✉️' },
+  { code: 'campagne_pack_achete', groupe: 'campagnes', nom: 'Pack d\'envoi acheté', emoji: '💳' },
   { code: 'publicite_a_valider', groupe: 'publicites', nom: 'Bannière payée à valider', emoji: '🖼️' },
   { code: 'publicite_a_rembourser', groupe: 'publicites', nom: 'Remboursement de bannière à faire', emoji: '💸' },
   { code: 'publicite_sous_garantie', groupe: 'publicites', nom: 'Bannière sous le seuil d\'affichages garanti', emoji: '📉' },

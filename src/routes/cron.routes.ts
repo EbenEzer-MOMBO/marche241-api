@@ -3,6 +3,7 @@ import { CronController } from '../controllers/cron.controller';
 import { auth, isAdmin } from '../middlewares/auth.middleware';
 import { requireCronSecret } from '../middlewares/cron-auth.middleware';
 import { BoostController } from '../controllers/boost.controller';
+import { CampagneController } from '../controllers/campagne.controller';
 import { PubliciteController } from '../controllers/publicite.controller';
 import { AvisController } from '../controllers/avis.controller';
 
@@ -30,6 +31,7 @@ router.get('/boosts/sync', requireCronSecret, BoostController.synchroniser);
 router.get('/boosts/relances', requireCronSecret, BoostController.relancesCron);
 router.get('/boosts/nettoyer-videos', requireCronSecret, BoostController.nettoyerVideosCron);
 router.get('/publicites/statuts', requireCronSecret, PubliciteController.rafraichirStatuts);
+router.get('/campagnes/envois', requireCronSecret, CampagneController.executerEnvois);
 router.get('/avis/invitations', requireCronSecret, AvisController.cronInvitations);
 
 export default router;

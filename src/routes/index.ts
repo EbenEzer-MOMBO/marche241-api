@@ -17,6 +17,7 @@ import emailRoutes from './email.routes';
 import billetRoutes from './billet.routes';
 import boostRoutes from './boost.routes';
 import publiciteRoutes from './publicite.routes';
+import campagneRoutes from './campagne.routes';
 import notificationRoutes from './notification.routes';
 import vueRoutes from './vue.routes';
 import avisRoutes from './avis.routes';
@@ -87,6 +88,9 @@ router.use(`${apiPrefix}/boosts`, boostRoutes);
 // (back-office) et la compatibilité.
 router.use(`${apiPrefix}/mises-en-avant`, publiciteRoutes);
 router.use(`${apiPrefix}/publicites`, publiciteRoutes);
+
+// Campagnes e-mail et WhatsApp des vendeurs (vendeur JWT, back-office x-service-key, désinscription publique)
+router.use(`${apiPrefix}/campagnes`, campagneRoutes);
 
 // Notifications Telegram de l'équipe (back-office)
 router.use(`${apiPrefix}/notifications`, notificationRoutes);
