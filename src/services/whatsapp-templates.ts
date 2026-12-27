@@ -32,6 +32,7 @@ const META_TEMPLATES = {
   invitationAvis: { name: 'invitation_avis', language: 'fr' },
   bienvenueVendeur: { name: 'message_bienvenue_nouveaux_vendeurs', language: 'fr' },
   relanceBoosts: { name: 'relance_boosts_vendeur', language: 'fr' },
+  campagneBoutique: { name: 'campagne_boutique', language: 'fr' },
 } as const;
 
 export { META_TEMPLATES };
@@ -261,5 +262,13 @@ export function buildRelanceBoostsComponents(data: {
       index: 1,
       parameters: textParams(data.jeton),
     },
+  ];
+}
+
+/** Campagne d'un vendeur (catégorie Marketing) ; suffixe = chemin après https://marche241.ga/ */
+export function buildCampagneBoutiqueComponents(data: { boutique: string; message: string; suffixe: string }): TemplateComponent[] {
+  return [
+    { type: 'body', parameters: textParams(data.boutique, data.message) },
+    { type: 'button', sub_type: 'url', index: 0, parameters: textParams(data.suffixe) }
   ];
 }

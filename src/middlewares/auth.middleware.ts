@@ -188,26 +188,23 @@ export const isBoutiqueOwner = async (req: Request, res: Response, next: NextFun
       });
     }
 
-    let boutiqueId: number;
-    if (req.params.id) {
-      boutiqueId = parseInt(req.params.id);
-    } else if (req.params.boutiqueId) {
-      boutiqueId = parseInt(req.params.boutiqueId);
-    } else if (req.body && req.body.boutique_id) {
-      boutiqueId = parseInt(req.body.boutique_id);
-    } else {
+    const boutiqueIdBrut = req.params.id || req.params.boutiqueId || req.body?.boutique_id;
+    if (!boutiqueIdBrut) {
       return res.status(400).json({
         success: false,
         message: 'ID de boutique manquant'
       });
     }
 
-    if (isNaN(boutiqueId)) {
+    // Chiffres uniquement : parseInt('5e1') vaut 5 alors que Joi convertit « 5e1 » en 50, et le
+    // contrôle porterait sur une autre boutique que celle lue par le contrôleur.
+    if (!/^\d+$/.test(String(boutiqueIdBrut))) {
       return res.status(400).json({
         success: false,
         message: 'ID de boutique invalide'
       });
     }
+    const boutiqueId = Number(boutiqueIdBrut);
 
     const { BoutiqueModel } = require('../models/boutique.model');
     const boutique = await BoutiqueModel.getBoutiqueById(boutiqueId);

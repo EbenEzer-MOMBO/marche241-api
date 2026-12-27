@@ -23,8 +23,15 @@ import {
 
 interface MetaMessageResponse {
   messages?: Array<{ id: string }>;
-  error?: { message?: string; code?: number };
+  error?: { message?: string; code?: number; error_subcode?: number };
 }
+
+/** Résultat d'un envoi : « echec » est définitif pour ce destinataire, « reporte » peut être réessayé. */
+export type ResultatTemplate = { etat: 'envoye'; id: string } | { etat: 'echec' | 'reporte' | 'incertain'; erreur: string };
+
+/** Erreurs Meta propres au destinataire ou au contenu ; les autres (jeton, quota, modèle suspendu, panne) sont réessayables. */
+const ERREURS_META_DEFINITIVES = new Set([100, 131008, 131009, 131021, 131026, 131030, 131047, 131049, 131050, 131051, 132000, 132005, 132012, 132018]);
+const DELAI_META_MS = 15_000;
 
 const META_TEMPLATE_STATUSES = new Set(['confirmee', 'expedie', 'livree', 'annulee']);
 
@@ -115,9 +122,20 @@ export class WhatsAppService {
     languageCode: string,
     components: TemplateComponent[] = []
   ): Promise<string | null> {
+    const resultat = await this.envoyerTemplate(phone, templateName, languageCode, components);
+    return resultat.etat === 'envoye' ? resultat.id : null;
+  }
+
+  /** Comme `sendTemplateMessage`, en distinguant les échecs définitifs des pannes passagères. */
+  static async envoyerTemplate(
+    phone: string,
+    templateName: string,
+    languageCode: string,
+    components: TemplateComponent[] = []
+  ): Promise<ResultatTemplate> {
     if (!this.isMetaConfigured()) {
       logger.warn('[WhatsAppService] Meta non configuré. Variables WHATSAPP_ACCESS_TOKEN et WHATSAPP_PHONE_NUMBER_ID requises.');
-      return null;
+      return { etat: 'reporte', erreur: 'WhatsApp non configuré' };
     }
 
     const to = this.formatPhoneDigits(phone);
@@ -148,24 +166,27 @@ export class WhatsAppService {
           Authorization: `Bearer ${this.metaAccessToken}`,
         },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(DELAI_META_MS),
       });
 
-      const data = await response.json() as MetaMessageResponse;
+      const data = await response.json().catch(() => ({})) as MetaMessageResponse;
 
       if (!response.ok) {
-        logger.error(
-          `[WhatsAppService] Erreur Meta HTTP ${response.status}:`,
-          data.error?.message || JSON.stringify(data)
-        );
-        return null;
+        const erreur = data.error?.message || `Meta a répondu avec le statut ${response.status}`;
+        logger.error(`[WhatsAppService] Erreur Meta HTTP ${response.status}:`, erreur);
+        // Sous-code 33 : numéro d'envoi introuvable ou inaccessible, un problème de compte et non de destinataire.
+        const definitive = ERREURS_META_DEFINITIVES.has(data.error?.code ?? 0) && data.error?.error_subcode !== 33;
+        return { etat: definitive ? 'echec' : 'reporte', erreur };
       }
 
-      const messageId = data.messages?.[0]?.id ?? null;
+      const messageId = data.messages?.[0]?.id;
+      if (!messageId) return { etat: 'incertain', erreur: 'Réponse de WhatsApp incomplète' };
       logger.debug(`[WhatsAppService] Template Meta envoyé. ID: ${messageId}`);
-      return messageId;
+      return { etat: 'envoye', id: messageId };
     } catch (error: any) {
       logger.error('[WhatsAppService] Erreur lors de l\'envoi du template Meta:', error.message);
-      return null;
+      // Délai dépassé : Meta a peut-être accepté le message, le renvoyer risquerait un doublon.
+      return { etat: error.name === 'TimeoutError' ? 'incertain' : 'reporte', erreur: error.message };
     }
   }
 

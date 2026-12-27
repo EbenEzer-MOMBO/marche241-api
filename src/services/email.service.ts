@@ -32,6 +32,8 @@ interface ResendEmailResponse {
   name?: string;
 }
 
+export type ResultatEnvoiCampagne = { etat: 'envoye' } | { etat: 'echec' | 'reporte'; erreur: string };
+
 /**
  * Envoi d'emails transactionnels via l'API HTTP de Resend (pas de SMTP,
  * pour rester compatible avec les restrictions sortantes de Render).
@@ -256,5 +258,55 @@ export class EmailService {
     headers: Record<string, string>
   ): Promise<void> {
     await this.send(email, objet, html, text, headers);
+  }
+
+  /**
+   * E-mail d'une campagne vendeur. RESEND_API_KEY_CAMPAGNES et MAIL_FROM_CAMPAGNES isolent, si elles sont
+   * définies, la réputation et le quota des campagnes de ceux des codes de connexion.
+   * `cleIdempotence` : Resend ignore un second envoi portant la même clé pendant 24 h.
+   */
+  static async envoyerCampagne(envoi: {
+    to: string;
+    expediteur: string;
+    repondreA: string | null;
+    objet: string;
+    html: string;
+    text: string;
+    headers: Record<string, string>;
+    cleIdempotence: string;
+  }): Promise<ResultatEnvoiCampagne> {
+    const apiKey = process.env.RESEND_API_KEY_CAMPAGNES || process.env.RESEND_API_KEY;
+    if (!apiKey) return { etat: 'reporte', erreur: 'RESEND_API_KEY non configurée' };
+    const adresse = process.env.MAIL_FROM_CAMPAGNES || process.env.MAIL_FROM_ADDRESS || 'noreply@marche241.ga';
+    const nom = envoi.expediteur.replace(/[\r\n"<>\\]/g, ' ').trim();
+    try {
+      const response = await fetch(RESEND_API_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': envoi.cleIdempotence
+        },
+        body: JSON.stringify({
+          from: `"${nom}" <${adresse}>`,
+          to: envoi.to,
+          ...(envoi.repondreA ? { reply_to: envoi.repondreA } : {}),
+          subject: envoi.objet,
+          html: envoi.html,
+          text: envoi.text,
+          headers: envoi.headers
+        }),
+        signal: AbortSignal.timeout(DELAI_ENVOI_MS)
+      });
+      if (response.ok) return { etat: 'envoye' };
+      const body = (await response.json().catch(() => ({}))) as ResendEmailResponse;
+      const erreur = body.message || `Resend a répondu avec le statut ${response.status}`;
+      // Clé déjà utilisée avec un contenu différent : ce message est déjà parti.
+      if (body.name === 'invalid_idempotent_request') return { etat: 'envoye' };
+      // Seule une adresse ou un contenu refusé est définitif ; quota, clé ou panne : on réessaiera.
+      return { etat: response.status === 400 || response.status === 422 ? 'echec' : 'reporte', erreur };
+    } catch (error: any) {
+      return { etat: 'reporte', erreur: error.message };
+    }
   }
 }
