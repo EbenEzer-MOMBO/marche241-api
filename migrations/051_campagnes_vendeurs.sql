@@ -129,6 +129,8 @@ CREATE TABLE IF NOT EXISTS campagne_mouvements (
     campagne_id INTEGER NULL REFERENCES campagnes(id) ON DELETE SET NULL,
     motif VARCHAR(255) NULL,
     acteur VARCHAR(120) NULL,
+    -- Identifiant d'une saisie du back-office : un renvoi après une coupure réseau ne crédite pas deux fois
+    cle UUID NULL UNIQUE,
     date_creation TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_campagne_mouvements_type CHECK (type IN ('achat', 'offert', 'campagne', 'restitution'))
 );

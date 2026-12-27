@@ -276,12 +276,19 @@ export class CampagneService {
     return campagne;
   }
 
-  static async approuver(id: number, valideur: string): Promise<Campagne> {
+  static async approuver(id: number, valideur: string, soumiseLe: Date | null = null): Promise<Campagne> {
     const campagne = await CampagneService.getById(id);
     if ((await BoutiqueModel.getBoutiqueById(campagne.boutique_id))?.statut !== 'active') {
       throw new CampagneErreur('Cette boutique n’est plus active : la campagne ne peut pas partir', 409, 'BOUTIQUE_INACTIVE');
     }
-    const maj = await CampagneModel.changerStatut(id, ['en_validation'], 'en_cours', { valide_par: valideur, date_validation: new Date() });
+    const maj = await CampagneModel.changerStatut(
+      id,
+      ['en_validation'],
+      'en_cours',
+      { valide_par: valideur, date_validation: new Date() },
+      undefined,
+      soumiseLe
+    );
     if (!maj) throw statutPerime();
     notifierVendeur(maj, 'Campagne validée', `Votre campagne part vers ${maj.nb_destinataires} contacts.`);
     return maj;
@@ -361,9 +368,10 @@ export class CampagneService {
   // ---------------------------------------------------------------- Crédits
 
   /** Crédits offerts par l'équipe (ou retirés, valeurs négatives) ; ouvre l'accès au service à la boutique. */
-  static async offrirCredits(boutiqueId: number, donnees: SoldeCampagnes & { motif: string; acteur: string }): Promise<SoldeCampagnes> {
+  static async offrirCredits(boutiqueId: number, donnees: SoldeCampagnes & { motif: string; acteur: string; cle?: string }): Promise<SoldeCampagnes> {
     return withTransaction(async (client) => {
       await CampagneCreditModel.verrouiller(boutiqueId, client);
+      if (donnees.cle && (await CampagneCreditModel.cleUtilisee(donnees.cle, client))) return CampagneCreditModel.solde(boutiqueId, client);
       const avant = await CampagneCreditModel.solde(boutiqueId, client);
       if (avant.emails + donnees.emails < 0 || avant.whatsapp + donnees.whatsapp < 0) {
         throw new CampagneErreur('Le retrait dépasse le solde de la boutique', 400, 'SOLDE_INSUFFISANT');

@@ -7,7 +7,7 @@ import { validate, validateParams, validateQuery } from '../middlewares/validati
 import { paymentLimiter } from '../middlewares/rate-limit.middleware';
 import {
   acheterPackSchema,
-  actionCampagneSchema,
+  approuverCampagneSchema,
   boutiqueIdParamSchema,
   campagneIdParamSchema,
   contactIdParamSchema,
@@ -97,7 +97,7 @@ router.get('/admin', ...admin, validateQuery(listeAdminCampagneQuerySchema), Cam
 router.put('/admin/parametres', ...admin, validate(parametresCampagneSchema), CampagneController.majParametres);
 router.post('/admin/credits', ...admin, validate(offrirCreditsSchema), CampagneController.offrirCredits);
 router.get('/admin/:id', ...admin, validateParams(campagneIdParamSchema), CampagneController.detailAdmin);
-router.post('/admin/:id/approuver', ...admin, validateParams(campagneIdParamSchema), validate(actionCampagneSchema), CampagneController.approuver);
+router.post('/admin/:id/approuver', ...admin, validateParams(campagneIdParamSchema), validate(approuverCampagneSchema), CampagneController.approuver);
 router.post('/admin/:id/refuser', ...admin, validateParams(campagneIdParamSchema), validate(refuserCampagneSchema), CampagneController.refuser);
 router.post('/admin/:id/annuler', ...admin, validateParams(campagneIdParamSchema), validate(refuserCampagneSchema), CampagneController.annulerAdmin);
 

@@ -169,11 +169,15 @@ export const CampagneController = {
 
   detailAdmin: action('la lecture de la campagne', async (req, res) => {
     const campagne = await CampagneService.getById(Number(params(req).id));
+    if (campagne.statut === 'brouillon') {
+      throw new CampagneErreur('Le vendeur est en train de modifier cette campagne', 404, 'CAMPAGNE_EN_MODIFICATION');
+    }
     res.json({ success: true, campagne, envois: await CampagneEnvoiModel.echantillon(campagne.id) });
   }),
 
   approuver: action('la validation de la campagne', async (req, res) => {
-    res.json({ success: true, campagne: await CampagneService.approuver(Number(params(req).id), corps(req).valide_par) });
+    const { valide_par, date_soumission } = corps(req);
+    res.json({ success: true, campagne: await CampagneService.approuver(Number(params(req).id), valide_par, date_soumission) });
   }),
 
   refuser: action('le refus de la campagne', async (req, res) => {

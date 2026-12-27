@@ -148,8 +148,10 @@ describe('Campagnes vendeurs — intégration HTTP (Postgres local)', { skip: UR
 
     const credits = { boutique_id: boutiqueId, emails: 5, whatsapp: 5, motif: 'Essai Okani' };
     assert.equal((await appel('POST', '/campagnes/admin/credits', { jeton: vendeur, corps: credits })).status, 403);
-    const r = await appel('POST', '/campagnes/admin/credits', { admin: true, corps: credits });
-    assert.deepEqual(r.json.solde, { emails: 5, whatsapp: 5 });
+    for (let i = 0; i < 2; i++) {
+      const r = await appel('POST', '/campagnes/admin/credits', { admin: true, corps: { ...credits, cle: '3f1c2a52-6a0e-4a53-9c0b-0d8f0a7b1c11' } });
+      assert.deepEqual(r.json.solde, { emails: 5, whatsapp: 5 }, 'une même saisie ne crédite qu’une fois');
+    }
     assert.equal((await appel('POST', '/campagnes/admin/credits', { admin: true, corps: { ...credits, emails: -6 } })).json.code, 'SOLDE_INSUFFISANT');
     assert.equal((await appel('GET', `/campagnes/boutique/${boutiqueId}`, { jeton: vendeur })).json.acces.ouvert, true);
   });
@@ -185,8 +187,11 @@ describe('Campagnes vendeurs — intégration HTTP (Postgres local)', { skip: UR
     assert.equal(refus.json.campagne.statut, 'refusee');
     assert.deepEqual(await solde(), { emails: 5, whatsapp: 5 });
     assert.equal((await appel('PUT', `/campagnes/${c.id}`, { jeton: vendeur, corps: { objet: 'Masterclass {prenom}' } })).json.campagne.statut, 'brouillon');
-    await soumettre(c.id);
-    assert.equal((await appel('POST', `/campagnes/admin/${c.id}/approuver`, { admin: true, corps: {} })).json.campagne.statut, 'en_cours');
+    assert.equal((await appel('GET', `/campagnes/admin/${c.id}`, { admin: true })).status, 404, 'un brouillon reste privé');
+    const date_soumission = (await soumettre(c.id)).json.campagne.date_soumission;
+    const perimee = { date_soumission: new Date(Date.parse(date_soumission) - 1000).toISOString() };
+    assert.equal((await appel('POST', `/campagnes/admin/${c.id}/approuver`, { admin: true, corps: perimee })).status, 409);
+    assert.equal((await appel('POST', `/campagnes/admin/${c.id}/approuver`, { admin: true, corps: { date_soumission } })).json.campagne.statut, 'en_cours');
     assert.equal((await appel('PUT', `/campagnes/${c.id}`, { jeton: vendeur, corps: { objet: 'X' } })).status, 409);
 
     etatResend = () => 429;

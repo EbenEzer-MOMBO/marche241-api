@@ -79,19 +79,24 @@ export class CampagneModel {
     return { campagnes: liste.rows, total: total.rows[0].total };
   }
 
-  /** Transition atomique : null si la campagne n'est plus dans l'un des statuts attendus. */
+  /**
+   * Transition atomique : null si la campagne n'est plus dans l'un des statuts attendus, ou si elle a été
+   * renvoyée depuis `soumiseLe` (le valideur approuverait un texte qu'il n'a pas lu).
+   */
   static async changerStatut(
     id: number,
     depuis: StatutCampagne[],
     vers: StatutCampagne,
     donnees: DonneesCampagne = {},
-    executeur: Executeur = pool
+    executeur: Executeur = pool,
+    soumiseLe: Date | null = null
   ): Promise<Campagne | null> {
     const champs = champsAutorises(donnees);
     const { rowCount } = await executeur.query(
-      `UPDATE campagnes SET ${['statut = $2', ...champs.map(([c], i) => `${c} = $${i + 4}`)].join(', ')}, date_modification = NOW()
-       WHERE id = $1 AND statut = ANY($3::text[])`,
-      [id, vers, depuis, ...champs.map(([, v]) => v)]
+      `UPDATE campagnes SET ${['statut = $2', ...champs.map(([c], i) => `${c} = $${i + 5}`)].join(', ')}, date_modification = NOW()
+       WHERE id = $1 AND statut = ANY($3::text[])
+         AND ($4::timestamptz IS NULL OR date_soumission = $4)`,
+      [id, vers, depuis, soumiseLe, ...champs.map(([, v]) => v)]
     );
     return rowCount ? CampagneModel.getById(id, executeur) : null;
   }
@@ -312,6 +317,7 @@ export interface MouvementCredits {
   campagne_id?: number;
   motif?: string | null;
   acteur?: string | null;
+  cle?: string | null;
 }
 
 export class CampagneCreditModel {
@@ -338,6 +344,11 @@ export class CampagneCreditModel {
     return Math.max(0, rows[0].du);
   }
 
+  static async cleUtilisee(cle: string, executeur: Executeur): Promise<boolean> {
+    const { rows } = await executeur.query(`SELECT 1 FROM campagne_mouvements WHERE cle = $1`, [cle]);
+    return rows.length > 0;
+  }
+
   static async aDejaRecuDesCredits(boutiqueId: number): Promise<boolean> {
     const { rows } = await query(`SELECT 1 FROM campagne_mouvements WHERE boutique_id = $1 LIMIT 1`, [boutiqueId]);
     return rows.length > 0;
@@ -345,9 +356,9 @@ export class CampagneCreditModel {
 
   static async ajouter(boutiqueId: number, m: MouvementCredits, executeur: Executeur): Promise<void> {
     await executeur.query(
-      `INSERT INTO campagne_mouvements (boutique_id, type, emails, whatsapp, achat_id, campagne_id, motif, acteur)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [boutiqueId, m.type, m.emails, m.whatsapp, m.achat_id ?? null, m.campagne_id ?? null, m.motif ?? null, m.acteur ?? null]
+      `INSERT INTO campagne_mouvements (boutique_id, type, emails, whatsapp, achat_id, campagne_id, motif, acteur, cle)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [boutiqueId, m.type, m.emails, m.whatsapp, m.achat_id ?? null, m.campagne_id ?? null, m.motif ?? null, m.acteur ?? null, m.cle ?? null]
     );
   }
 

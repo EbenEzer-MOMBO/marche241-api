@@ -71,7 +71,7 @@ export const listeAdminCampagneQuerySchema = fr(
     limite: Joi.number().integer().min(1).max(100).default(20).label('La limite')
   })
 );
-export const actionCampagneSchema = fr(Joi.object({ valide_par: valideur }));
+export const approuverCampagneSchema = fr(Joi.object({ valide_par: valideur, date_soumission: Joi.date().iso().label('La date de transmission') }));
 export const refuserCampagneSchema = fr(Joi.object({ note: Joi.string().trim().min(5).max(500).required().label('Le motif'), valide_par: valideur }));
 
 const quantite = (libelle: string) => Joi.number().integer().min(-100000).max(100000).default(0).label(libelle);
@@ -81,7 +81,8 @@ export const offrirCreditsSchema = fr(
     emails: quantite("Le nombre d'e-mails"),
     whatsapp: quantite('Le nombre de messages WhatsApp'),
     motif: Joi.string().trim().min(3).max(255).required().label('Le motif'),
-    acteur: valideur
+    acteur: valideur,
+    cle: Joi.string().uuid().label('La clé de saisie')
   }).custom((v, helpers) => (v.emails === 0 && v.whatsapp === 0 ? helpers.message({ custom: 'Indiquez un nombre de crédits' }) : v))
 );
 
@@ -100,7 +101,7 @@ export const parametresCampagneSchema = fr(
           emails: Joi.number().integer().min(0).required().label("Le nombre d'e-mails"),
           whatsapp: Joi.number().integer().min(0).required().label('Le nombre de messages WhatsApp'),
           prix_fcfa: Joi.number().integer().min(100).required().label('Le prix')
-        })
+        }).custom((p, helpers) => (p.emails + p.whatsapp === 0 ? helpers.message({ custom: 'Un pack doit contenir au moins un message' }) : p))
       )
       .min(1)
       .max(10)
