@@ -8,6 +8,7 @@ import { PushService } from '../services/push.service';
 import { logger } from '../utils/logger';
 import { stockDisponibleSelection } from '../utils/stock-variant';
 import { prixSelectionServeur } from '../utils/prix-commande';
+import { margePlafonneeBillets } from '../lib/marge/marge';
 import {
   extraireParticipantsDepuisArticle,
   isProduitEvenement,
@@ -42,6 +43,8 @@ export class CommandeController {
       // Extraire les articles et les autres données de la commande
       const { articles, ...commandeData } = body;
       
+      let commandeDeBillets = false;
+
       // Vérifier la disponibilité des produits AVANT de créer la commande
       if (articles && Array.isArray(articles) && articles.length > 0) {
         logger.debug('[createCommande] Vérification de la disponibilité des produits');
@@ -193,6 +196,8 @@ export class CommandeController {
           return;
         }
 
+        commandeDeBillets = hasEvenement;
+
         const adresseVide = !String(commandeData.client_adresse || '').trim()
           || !String(commandeData.client_ville || '').trim()
           || !String(commandeData.client_commune || '').trim();
@@ -254,7 +259,8 @@ export class CommandeController {
       logger.debug(`Appel à CommandeModel.createCommandeAvecArticles (${articlesToCreate.length} articles)`);
       const commandeAvecTotaux = await CommandeModel.createCommandeAvecArticles(
         commandeToCreate,
-        articlesToCreate
+        articlesToCreate,
+        commandeDeBillets ? margePlafonneeBillets(articlesToCreate) : null
       );
       const commande = commandeAvecTotaux;
       logger.debug('Commande créée avec ID:', commande.id);

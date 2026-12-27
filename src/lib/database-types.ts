@@ -226,6 +226,7 @@ export interface Commande {
   montant_paye: number; // Montant déjà payé
   montant_restant: number; // Montant restant à payer (calculé automatiquement)
   taux_marge?: number; // Marge plateforme figée à la création (% entier, copie de vendeurs.taux_marge)
+  marge_plafonnee?: number | null; // Marge totale en FCFA si un billet atteint le plafond de 10 000 FCFA ; null = marge au taux_marge
   
   // Statuts et paiement
   statut: StatutCommande;

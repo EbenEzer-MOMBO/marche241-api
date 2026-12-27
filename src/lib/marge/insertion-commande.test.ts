@@ -36,3 +36,15 @@ test('construireInsertionCommande : ne modifie pas les valeurs fournies', () => 
 
   assert.deepEqual(valeurs, copie);
 });
+
+test('construireInsertionCommande : marge plafonnée figée uniquement au taux standard', () => {
+  const { text, params } = construireInsertionCommande(colonnes, placeholders, valeurs, 229, 10_000);
+
+  assert.deepEqual(params, ['CMD-0001', 229, 20_400, 229, 10_000]);
+  assert.match(text, /taux_marge, marge_plafonnee, date_commande/);
+  assert.match(text, /CASE WHEN COALESCE\([\s\S]*\) = 10 THEN \$5::integer END/);
+});
+
+test('construireInsertionCommande : sans plafond, la colonne marge_plafonnee n’est pas écrite', () => {
+  assert.doesNotMatch(construireInsertionCommande(colonnes, placeholders, valeurs, 229).text, /marge_plafonnee/);
+});

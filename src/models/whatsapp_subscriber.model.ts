@@ -31,7 +31,8 @@ export class WhatsappSubscriberModel {
   }
 
   /**
-   * Enregistre ou met à jour un abonné en statut actif
+   * Enregistre un abonné en statut actif. Une désinscription (« STOP ») n'est jamais annulée ici :
+   * ces appels sont automatiques (achat, inscription vendeur), pas un nouveau consentement.
    * @param phone Numéro de téléphone
    * @param name Nom de l'abonné
    */
@@ -43,15 +44,14 @@ export class WhatsappSubscriberModel {
     }
 
     try {
-      // `phone` étant unique, l'insertion et la réactivation se font en une
+      // `phone` étant unique, l'insertion et la mise à jour se font en une
       // seule requête atomique : deux appels concurrents ne peuvent pas créer
       // de doublon. Le nom existant est conservé si aucun nom n'est fourni.
       const { rows } = await query<WhatsappSubscriber>(
         `INSERT INTO ${this.TABLE_NAME} (phone, name, status)
          VALUES ($1, $2, 'active')
          ON CONFLICT (phone) DO UPDATE
-           SET status = 'active',
-               name = COALESCE($2, ${this.TABLE_NAME}.name),
+           SET name = COALESCE($2, ${this.TABLE_NAME}.name),
                updated_at = NOW()
          RETURNING *`,
         [cleanedPhone, name || null]
