@@ -130,10 +130,12 @@ export class CommandeModel {
    * Crée une nouvelle commande
    * @param commande Données de la commande
    * @param client Client de transaction, si la création participe à une transaction
+   * @param margePlafonnee Marge totale plafonnée (billets chers), null si la marge suit le taux
    */
   static async createCommande(
     commande: Omit<Commande, 'id' | 'date_commande' | 'date_modification'>,
-    client?: PoolClient
+    client?: PoolClient,
+    margePlafonnee: number | null = null
   ): Promise<Commande> {
     logger.debug('[CommandeModel] Début de createCommande');
 
@@ -157,7 +159,8 @@ export class CommandeModel {
         colonnes,
         placeholders,
         champs.map(([, valeur]) => valeur),
-        commande.boutique_id
+        commande.boutique_id,
+        margePlafonnee
       );
       const { rows } = await executer<Commande>(client, requete.text, requete.params);
 
@@ -217,10 +220,11 @@ export class CommandeModel {
    */
   static async createCommandeAvecArticles(
     commande: Omit<Commande, 'id' | 'date_commande' | 'date_modification'>,
-    articles: Array<Omit<CommandeArticle, 'id' | 'commande_id'>>
+    articles: Array<Omit<CommandeArticle, 'id' | 'commande_id'>>,
+    margePlafonnee: number | null = null
   ): Promise<Commande> {
     return withTransaction(async (client) => {
-      const commandeCreee = await this.createCommande(commande, client);
+      const commandeCreee = await this.createCommande(commande, client, margePlafonnee);
 
       for (const article of articles) {
         await this.addArticleToCommande(

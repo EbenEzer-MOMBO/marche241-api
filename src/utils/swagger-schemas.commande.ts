@@ -147,6 +147,11 @@
  *           type: integer
  *           readOnly: true
  *           description: Marge plateforme en %, copiée du vendeur et figée à la création de la commande
+ *         marge_plafonnee:
+ *           type: integer
+ *           nullable: true
+ *           readOnly: true
+ *           description: Marge plateforme totale en FCFA quand un billet atteint le plafond de 10 000 FCFA, null si la marge suit taux_marge
  *         statut:
  *           type: string
  *           enum: [en_attente, confirmee, en_preparation, expedie, livree, annulee, remboursee]

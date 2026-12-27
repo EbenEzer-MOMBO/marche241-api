@@ -164,7 +164,12 @@ export class PaiementController {
       // Taux figé sur la commande à sa création : un changement de marge du vendeur
       // ne doit pas invalider les paiements d'une commande déjà passée
       const tauxMarge = normaliserTauxMarge(commande.taux_marge);
-      const attendu = montantAttenduPourPaiement(transaction.type_paiement, { totalArticles, fraisLivraison }, tauxMarge);
+      const attendu = montantAttenduPourPaiement(
+        transaction.type_paiement,
+        { totalArticles, fraisLivraison },
+        tauxMarge,
+        commande.marge_plafonnee ?? null
+      );
 
       if (!attendu) {
         // Paiement complémentaire : pas de montant de référence à contrôler

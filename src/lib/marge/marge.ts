@@ -34,3 +34,27 @@ export const avecMarge = (montant: number, taux: number): number =>
 /** Part plateforme contenue dans un montant encaissé (marge incluse). */
 export const commissionDepuisBrut = (montantBrut: number, taux: number): number =>
   (montantBrut * taux) / (100 + taux);
+
+/** Marge maximale par billet d'événement au taux standard (atteinte à partir de 100 000 FCFA). */
+export const PLAFOND_MARGE_BILLET = 10_000;
+
+/**
+ * Marge totale (FCFA) d'une commande de billets au taux standard quand au moins un billet dépasse
+ * le plafond, `null` sinon : la marge suit alors le taux de la commande. Une marge personnalisée
+ * n'est pas plafonnée (cf. construireInsertionCommande et migration 050).
+ */
+export const margePlafonneeBillets = (
+  billets: Array<{ prix_unitaire: number; quantite: number }>
+): number | null => {
+  const margeBillet = (prix: number): number => Math.round((prix * TAUX_MARGE_DEFAUT) / 100);
+
+  if (!billets.some(({ prix_unitaire }) => margeBillet(prix_unitaire) > PLAFOND_MARGE_BILLET)) {
+    return null;
+  }
+
+  return billets.reduce(
+    (total, { prix_unitaire, quantite }) =>
+      total + Math.min(margeBillet(prix_unitaire), PLAFOND_MARGE_BILLET) * quantite,
+    0
+  );
+};
