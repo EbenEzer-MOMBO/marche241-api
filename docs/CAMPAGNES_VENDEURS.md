@@ -28,7 +28,7 @@ Variables facultatives : `RESEND_API_KEY_CAMPAGNES` et `MAIL_FROM_CAMPAGNES` pou
 
 Nom `campagne_boutique`, langue `fr`, catégorie Marketing. Activer ensuite `whatsapp_actif`.
 
-> Bonjour, un message de {{1}}, boutique présente sur Marché 241 :
+> La boutique {{1}} vous écrit 👋
 >
 > {{2}}
 >
