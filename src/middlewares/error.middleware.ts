@@ -19,7 +19,9 @@ export const errorHandler = (
 
   const payload: Record<string, unknown> = {
     success: false,
-    message: err.message || 'Erreur serveur',
+    // Une erreur interne peut citer la base ou un chemin : son message ne sort qu'en développement
+    message:
+      statusCode >= 500 && process.env.NODE_ENV !== 'development' ? 'Erreur serveur' : err.message || 'Erreur serveur',
   };
 
   if (process.env.NODE_ENV === 'development') {

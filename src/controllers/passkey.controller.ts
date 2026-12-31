@@ -139,7 +139,7 @@ export class PasskeyController {
       const status = error.message?.includes('Aucune clé') ? 404 : 500;
       res.status(status).json({
         success: false,
-        message: error.message || 'Impossible de préparer la connexion par clé d\'accès'
+        message: (status === 404 && error.message) || 'Impossible de préparer la connexion par clé d\'accès'
       });
     }
   }

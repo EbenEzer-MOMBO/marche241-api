@@ -32,7 +32,7 @@ export const generateToken = (vendeur: Vendeur): string => {
  */
 export const verifyToken = (token: string): any | null => {
   try {
-    return jwt.verify(token, getJwtSecret());
+    return jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
   } catch {
     return null;
   }

@@ -49,7 +49,7 @@ export const auth = async (req: Request, res: Response, next: NextFunction) => {
         });
       }
 
-      const decoded = jwt.verify(token, jwtSecret) as { id: number };
+      const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] }) as { id: number };
       const vendeur = await VendeurModel.getVendeurById(decoded.id);
 
       if (!vendeur) {
@@ -120,7 +120,7 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
       return next();
     }
 
-    const decoded = jwt.verify(token, jwtSecret) as { id: number };
+    const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] }) as { id: number };
     const vendeur = await VendeurModel.getVendeurById(decoded.id);
 
     if (vendeur && vendeur.statut === 'actif') {

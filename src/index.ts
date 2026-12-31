@@ -1,4 +1,5 @@
 import './instrument';
+import { logger } from './utils/logger';
 import * as Sentry from '@sentry/node';
 import app from './app';
 import dotenv from 'dotenv';
@@ -31,6 +32,10 @@ server.listen(port, '0.0.0.0', () => {
   if (process.env.NODE_ENV === 'production') {
     const appUrl = process.env.APP_URL || `http://localhost:${port}`;
     MonitorService.initialize(appUrl);
+  }
+
+  if (!process.env.IP_HASH_SALT) {
+    logger.error('IP_HASH_SALT manquant : statistiques publicitaires non enregistrées et envoi d\'avis en échec');
   }
 
   // Initialiser les tâches cron

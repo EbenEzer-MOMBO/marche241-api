@@ -3,12 +3,14 @@ import * as Sentry from '@sentry/node';
 import express, { Application } from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
+import helmet from 'helmet';
 import path from 'path';
 import fs from 'fs';
 import routes from './routes';
 import { errorHandler, notFound } from './middlewares/error.middleware';
 import { requestLogger, errorLogger } from './middlewares/logger.middleware';
 import { setupSwagger } from './utils/swagger';
+import { masquerDetailsErreurs } from './middlewares/erreurs-masquees.middleware';
 import { EmailService } from './services/email.service';
 import { MonitorService } from './services/monitor.service';
 
@@ -27,6 +29,16 @@ const port = parseInt(process.env.PORT || '3000', 10);
 app.set('trust proxy', Number.parseInt(process.env.TRUST_PROXY_HOPS ?? '1', 10) || false);
 
 // Middlewares
+// En-têtes de sécurité (et retrait de X-Powered-By). Les images servies par l'API sont affichées par le front,
+// sur une autre origine : la politique CORP par défaut (same-origin) les bloquerait.
+app.disable('x-powered-by');
+// Referrer-Policy : le `no-referrer` par défaut priverait les annonceurs de l'origine des clics (redirection 302).
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
+}));
+app.use(masquerDetailsErreurs);
+
 app.use(cors({
   origin: [
     // CORS_ORIGIN : une ou plusieurs origines séparées par des virgules (front, scanner scan.marche241.ga…)

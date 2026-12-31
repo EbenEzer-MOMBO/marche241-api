@@ -12,7 +12,7 @@ import {
   updateCommandeStatusSchema,
   updatePaymentStatusSchema
 } from '../utils/validation.schemas.commande';
-import { orderLimiter } from '../middlewares/rate-limit.middleware';
+import { orderLimiter, paymentLimiter } from '../middlewares/rate-limit.middleware';
 import { validateTurnstile } from '../middlewares/captcha.middleware';
 
 const router = Router();
@@ -191,7 +191,7 @@ router.patch('/:id/payment-status', auth, validateParams(idParamSchema), validat
  * @desc    Initialise le paiement d'une commande
  * @access  Public
  */
-router.post('/:id/paiement', validateParams(idParamSchema), validate(initierPaiementSchema), CommandeController.initierPaiement);
+router.post('/:id/paiement', paymentLimiter, validateParams(idParamSchema), validate(initierPaiementSchema), CommandeController.initierPaiement);
 
 /**
  * @swagger

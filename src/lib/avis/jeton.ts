@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { selEmpreinteIp } from '../../utils/ip.utils';
 
 /**
  * Jetons des invitations à laisser un avis.
@@ -24,6 +25,6 @@ export function jetonAvisBienForme(jeton: unknown): jeton is string {
 /** Empreinte salée d'une adresse IP (jamais l'IP en clair). */
 export function hacherIp(ip: string | undefined | null): string | null {
   if (!ip) return null;
-  const sel = process.env.AVIS_IP_SALT || process.env.JWT_SECRET || 'marche241-avis';
+  const sel = process.env.AVIS_IP_SALT || selEmpreinteIp();
   return crypto.createHash('sha256').update(`${sel}:${ip}`, 'utf8').digest('hex');
 }
